@@ -59,6 +59,21 @@ STRATEGY_FC16 = "fc16_single"
 STRATEGY_FC16_BLOCK = "fc16_block"
 STRATEGIES = (STRATEGY_FC6, STRATEGY_FC16, STRATEGY_FC16_BLOCK)
 
+# How often the full strategy set may be rejected before the write path is
+# considered permanently unusable. Latching on the very first failure was too
+# eager: it disabled curtailment for the whole session AND stopped any
+# further Modbus traffic, so the rejection could never be observed in a log.
+MAX_CONSECUTIVE_FAILURES = 3
+
+_EXCEPTION_MEANINGS = {
+    1: "ILLEGAL FUNCTION",
+    2: "ILLEGAL DATA ADDRESS",
+    3: "ILLEGAL DATA VALUE",
+    4: "SERVER DEVICE FAILURE",
+    5: "ACKNOWLEDGE",
+    6: "SERVER DEVICE BUSY",
+}
+
 
 class WriteNotSupported(ModbusException):
     """The device rejected every known way of writing the control registers.
@@ -90,8 +105,12 @@ class ModbusWriter:
         self._hub = hub or ModbusHub(host, port, unit_id)
         # Strategy that the device accepted; None until the first probe.
         self._strategy: str | None = None
-        # Set once every strategy has failed - stops further attempts.
+        # Set once every strategy has failed MAX_CONSECUTIVE_FAILURES times.
         self._unsupported = False
+        self._consecutive_failures = 0
+        # Human-readable outcome of each attempt of the last write, used to
+        # report the concrete Modbus exception codes.
+        self.last_attempts: list[str] = []
 
     # -- properties -------------------------------------------------------
 
@@ -114,6 +133,7 @@ class ModbusWriter:
         # Addresses changed - the previous probe result no longer applies.
         self._strategy = None
         self._unsupported = False
+        self._consecutive_failures = 0
         _LOGGER.debug(
             "Write registers set to limit=%s enable=%s", limit_register, enable_register
         )
@@ -121,15 +141,25 @@ class ModbusWriter:
     # -- low level --------------------------------------------------------
 
     async def _try(self, label: str, call: Callable[[], Awaitable]) -> bool:
-        """Run one write attempt. True if the device accepted it."""
+        """Run one write attempt. True if the device accepted it.
+
+        The outcome of every attempt is recorded in `self.last_attempts` so a
+        failure can be reported with the concrete Modbus exception code
+        instead of a generic "did not work".
+        """
         try:
             result = await call()
         except (ModbusException, ConnectionError, asyncio.TimeoutError) as err:
+            self.last_attempts.append(f"{label}: {type(err).__name__}: {err}")
             _LOGGER.debug("Write attempt %s failed: %s", label, err)
             return False
         if result.isError():
+            code = getattr(result, "exception_code", None)
+            meaning = _EXCEPTION_MEANINGS.get(code, "unknown")
+            self.last_attempts.append(f"{label}: exception {code} ({meaning})")
             _LOGGER.debug("Write attempt %s rejected: %s", label, result)
             return False
+        self.last_attempts.append(f"{label}: accepted")
         return True
 
     def _attempts(self, address: int, value: int) -> dict[str, Callable[[], Awaitable]]:
@@ -193,9 +223,11 @@ class ModbusWriter:
 
     async def _apply(self, percent: int, enable: int) -> None:
         """Write setpoint and enable flag, falling back to a block write."""
+        self.last_attempts = []
         try:
             await self._write(self._reg_limit, percent)
             await self._write(self._reg_enable, enable)
+            self._consecutive_failures = 0
             return
         except WriteNotSupported:
             raise
@@ -205,18 +237,61 @@ class ModbusWriter:
         # Last resort: one atomic FC16 across setpoint..enable.
         ok = await self._write_block({self._reg_limit: percent, self._reg_enable: enable})
         if ok:
+            self._consecutive_failures = 0
             if self._strategy != STRATEGY_FC16_BLOCK:
                 self._strategy = STRATEGY_FC16_BLOCK
                 _LOGGER.info("Using Modbus write strategy: %s", STRATEGY_FC16_BLOCK)
             return
 
+        self._consecutive_failures += 1
+        bericht = "; ".join(self.last_attempts) or "no attempt reached the device"
+
+        # Log loudly and with the concrete exception codes. Previously this
+        # detail only existed at DEBUG level on pymodbus, and because the
+        # writer latched after the very first failure no further frame was
+        # ever sent - which made the real cause impossible to see in a log.
+        _LOGGER.warning(
+            "Setpoint write rejected (attempt %s/%s) - registers %s=%s, %s=%s, "
+            "unit %s. Attempts: %s",
+            self._consecutive_failures,
+            MAX_CONSECUTIVE_FAILURES,
+            self._reg_limit,
+            percent,
+            self._reg_enable,
+            enable,
+            self._unit_id,
+            bericht,
+        )
+
+        if self._consecutive_failures < MAX_CONSECUTIVE_FAILURES:
+            # Not permanent yet - a single rejection can be a transient state
+            # of the device, so keep trying (the controller backs off).
+            raise ModbusException(
+                f"Setpoint write rejected for registers "
+                f"{self._reg_limit}/{self._reg_enable}: {bericht}"
+            )
+
         self._unsupported = True
         raise WriteNotSupported(
             f"Device rejected all write strategies ({', '.join(STRATEGIES)}) for "
-            f"registers {self._reg_limit}/{self._reg_enable}. SunSpec model 123 "
-            f"is most likely a read-only compatibility stub on this firmware - "
-            f"run test_scripts/probe_write.py for a detailed report."
+            f"registers {self._reg_limit}/{self._reg_enable} after "
+            f"{self._consecutive_failures} attempts. Details: {bericht}. "
+            f"Run test_scripts/probe_write.py for a standalone report, or call "
+            f"the steca_modbus.rediscover service to try again."
         )
+
+    def reset(self) -> None:
+        """Forget a previous permanent failure and probe again.
+
+        Called when the user actively asks for the write path to be retried
+        (rediscover service, switching curtailment back on). Without this a
+        single bad moment disabled curtailment until the next restart.
+        """
+        if self._unsupported:
+            _LOGGER.info("Retrying the write path after a previous permanent failure")
+        self._unsupported = False
+        self._consecutive_failures = 0
+        self._strategy = None
 
     async def set_limit(self, percent: int) -> None:
         """Set WMaxLimPct and switch the limitation on."""

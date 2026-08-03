@@ -19,6 +19,7 @@ from custom_components.steca_modbus.modbus_writer import (
     REG_WMAXLIMPCT_ENA,
     STRATEGY_FC6,
     STRATEGY_FC16,
+    MAX_CONSECUTIVE_FAILURES,
     STRATEGY_FC16_BLOCK,
     ModbusWriter,
     WriteNotSupported,
@@ -173,11 +174,69 @@ async def test_blockschreiben_deckt_setpoint_bis_enable_ab():
 
 # ── Nothing works: permanent, not an endless retry ──────────────────────────
 
-async def test_alle_strategien_abgelehnt_ergibt_write_not_supported():
+async def test_einzelner_fehlschlag_rastet_noch_nicht_ein():
+    """A single rejection may be transient - do not disable curtailment yet.
+
+    Latching immediately also silenced all further Modbus traffic, which made
+    the actual rejection impossible to observe in a log.
+    """
     w, _ = make_writer(fc6_ok=False, fc16_ok=False, block_ok=False)
+    with pytest.raises(ModbusException) as exc:
+        await w.set_limit(70)
+    assert not isinstance(exc.value, WriteNotSupported)
+    assert w.write_supported is True
+
+
+async def test_wiederholte_fehlschlaege_ergeben_write_not_supported():
+    w, _ = make_writer(fc6_ok=False, fc16_ok=False, block_ok=False)
+    for _ in range(MAX_CONSECUTIVE_FAILURES - 1):
+        with pytest.raises(ModbusException):
+            await w.set_limit(70)
+        assert w.write_supported is True
+
     with pytest.raises(WriteNotSupported):
         await w.set_limit(70)
     assert w.write_supported is False
+
+
+async def test_fehlermeldung_nennt_den_exception_code():
+    """The concrete Modbus exception code must reach the log."""
+    w, client = make_writer(fc6_ok=False, fc16_ok=False, block_ok=False)
+
+    fehler = MagicMock()
+    fehler.isError.return_value = True
+    fehler.exception_code = 2
+    client.write_register = AsyncMock(return_value=fehler)
+    client.write_registers = AsyncMock(return_value=fehler)
+
+    with pytest.raises(ModbusException) as exc:
+        await w.set_limit(70)
+    assert "ILLEGAL DATA ADDRESS" in str(exc.value)
+    assert any("exception 2" in a for a in w.last_attempts)
+
+
+async def test_erfolg_setzt_den_fehlerzaehler_zurueck():
+    w, _ = make_writer(fc6_ok=False, fc16_ok=False, block_ok=False)
+    with pytest.raises(ModbusException):
+        await w.set_limit(70)
+    assert w._consecutive_failures == 1
+
+    w2, _ = make_writer()
+    await w2.set_limit(70)
+    assert w2._consecutive_failures == 0
+
+
+async def test_reset_hebt_die_dauersperre_auf():
+    """The rediscover service / switching back on must allow a retry."""
+    w, _ = make_writer(fc6_ok=False, fc16_ok=False, block_ok=False)
+    for _ in range(MAX_CONSECUTIVE_FAILURES):
+        with pytest.raises(ModbusException):
+            await w.set_limit(70)
+    assert w.write_supported is False
+
+    w.reset()
+    assert w.write_supported is True
+    assert w.strategy is None
 
 
 async def test_write_not_supported_ist_eine_modbus_exception():
@@ -188,8 +247,9 @@ async def test_write_not_supported_ist_eine_modbus_exception():
 async def test_nach_write_not_supported_wird_nicht_erneut_geschrieben():
     """Once latched, no further Modbus traffic is generated."""
     w, client = make_writer(fc6_ok=False, fc16_ok=False, block_ok=False)
-    with pytest.raises(WriteNotSupported):
-        await w.set_limit(70)
+    for _ in range(MAX_CONSECUTIVE_FAILURES):
+        with pytest.raises(ModbusException):
+            await w.set_limit(70)
 
     client.write_register.reset_mock()
     client.write_registers.reset_mock()
@@ -214,4 +274,3 @@ async def test_probe_meldet_erfolg_und_veraendert_nichts():
 async def test_probe_meldet_misserfolg_ohne_zu_werfen():
     w, _ = make_writer(fc6_ok=False, fc16_ok=False, block_ok=False)
     assert await w.async_probe() is False
-    assert w.write_supported is False

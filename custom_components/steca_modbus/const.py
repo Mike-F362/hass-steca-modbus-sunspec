@@ -17,7 +17,25 @@ from __future__ import annotations
 from homeassistant.const import Platform
 
 DOMAIN = "steca_modbus"
-PLATFORMS = [Platform.SENSOR, Platform.NUMBER, Platform.SWITCH]
+
+# Platforms that always exist. Number/Switch are only added when Modbus is
+# available, because without Modbus there is nothing to write to - see
+# __init__.async_setup_entry / platforms_for().
+BASE_PLATFORMS = [Platform.SENSOR, Platform.BUTTON]
+WRITE_PLATFORMS = [Platform.NUMBER, Platform.SWITCH]
+# Every platform this integration can possibly forward to. Used on unload so
+# that a config entry set up with a different source combination still tears
+# down cleanly.
+PLATFORMS = BASE_PLATFORMS + WRITE_PLATFORMS
+
+# --- Data sources (both independently optional) ------------------------
+# Which of the two read paths this entry uses. Determined by the config flow
+# probe and re-evaluated by the rediscover service.
+CONF_USE_MODBUS = "use_modbus"
+CONF_USE_WEB_API = "use_web_api"
+
+# --- Service / action names -------------------------------------------
+SERVICE_REDISCOVER = "rediscover"
 
 # --- Verbindung Modbus ------------------------------------------------
 CONF_UNIT_ID = "unit_id"
@@ -43,6 +61,23 @@ CONF_AC_POWER_ID = "ac_power_id"
 
 # Hinweis: Die Modbus-Schreibregister (40217 / 40221) sind in
 # modbus_writer.py definiert – dort sind sie der einzige Verwender.
+
+# --- Entity scope ------------------------------------------------------
+# How many entities the integration creates and enables. The actual rules
+# live in entity_scope.py (single decision table); these are only the names.
+CONF_ENTITY_SCOPE = "entity_scope"
+
+SCOPE_MINIMAL = "minimal"
+SCOPE_DEFAULT = "default"
+SCOPE_ALL = "all"
+SCOPE_VERBOSE = "verbose"
+
+# Order matters: it is the order shown in the config/options flow dropdown.
+ENTITY_SCOPES = (SCOPE_MINIMAL, SCOPE_DEFAULT, SCOPE_ALL, SCOPE_VERBOSE)
+
+# "all" is the normal case the user asked for - everything the device really
+# delivers is active. "verbose" is a diagnostic mode and never a default.
+DEFAULT_ENTITY_SCOPE = SCOPE_ALL
 
 # --- Regelungs-Konfiguration -----------------------------------------
 CONF_GRID_SENSOR = "grid_sensor_entity_id"

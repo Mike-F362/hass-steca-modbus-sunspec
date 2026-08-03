@@ -17,17 +17,23 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from . import const
 from .kostal_api import KostalApiReader
 from .modbus_reader import SunSpecReader
-from .modbus_writer import ModbusWriter
 
 _LOGGER = logging.getLogger(__name__)
 
 
 class StecaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    """Reads the Kostal web API. Read-only - see limit_control.LimitControl.
+
+    Up to v1.7.0 this class also owned the Modbus writer and the regulation
+    state. Since the two read sources became independently optional, an entry
+    may exist without a web API at all, so the write path moved into its own
+    object.
+    """
+
     def __init__(
         self,
         hass: HomeAssistant,
         api: KostalApiReader,
-        writer: ModbusWriter,
         scan_interval: int,
     ) -> None:
         super().__init__(
@@ -37,35 +43,12 @@ class StecaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             update_interval=timedelta(seconds=scan_interval),
         )
         self.api = api
-        self.writer = writer
-        # Setpoint wird nur im Speicher gehalten (Register liefert immer 0)
-        self.current_setpoint_pct: float = 100.0
-        self.regulation_enabled: bool = True
 
     async def _async_update_data(self) -> dict[str, Any]:
         try:
-            data = await self.api.async_get_data()
-            data["setpoint_pct"] = self.current_setpoint_pct
-            data["regulation_enabled"] = self.regulation_enabled
-            return data
+            return await self.api.async_get_data()
         except Exception as err:  # noqa: BLE001
             raise UpdateFailed(f"Web-API Fehler: {err}") from err
-
-    async def async_set_limit(self, percent: float) -> None:
-        value = max(0, min(100, int(round(percent))))
-        await self.writer.set_limit(value)
-        self.current_setpoint_pct = float(value)
-        _LOGGER.debug("Limit gesetzt: %s%%", value)
-
-    async def async_disable_regulation(self) -> None:
-        await self.writer.disable()
-        self.current_setpoint_pct = 100.0
-        self.regulation_enabled = False
-        _LOGGER.info("Abregelung deaktiviert (100%%, Ena=0)")
-
-    async def async_enable_regulation(self) -> None:
-        self.regulation_enabled = True
-        _LOGGER.info("Abregelung aktiviert")
 
 
 class SunSpecCoordinator(DataUpdateCoordinator[dict[int, dict[str, Any]]]):

@@ -2,51 +2,86 @@
   "config": {
     "step": {
       "user": {
-        "title": "Steca Wechselrichter verbinden",
-        "description": "IP-Adresse gilt für beide Schnittstellen: Web-API (Port 80) und Modbus TCP (Port 1502).",
+        "title": "Connect Steca inverter",
+        "description": "The IP address applies to both interfaces: web API (port 80) and Modbus TCP (port 1502). Both sources are optional - leave the password empty if you do not want to use the web API. After submitting, the integration probes which source actually answers.",
         "data": {
           "name": "Name",
-          "host": "IP-Adresse",
-          "port": "Modbus-Port",
-          "unit_id": "Unit-ID",
-          "password": "Web-API Passwort (Wechselrichter-Oberfläche)",
-          "scan_interval": "Abfrageintervall (Sekunden)"
+          "host": "IP address",
+          "port": "Modbus port",
+          "unit_id": "Unit ID",
+          "password": "Web API password (empty = do not use the web API)",
+          "scan_interval": "Polling interval Modbus/SunSpec (seconds)",
+          "api_scan_interval": "Polling interval web API (seconds)"
+        }
+      },
+      "sources": {
+        "title": "Detected data sources",
+        "description": "Modbus/SunSpec: {modbus} (models found: {models})\nWeb API: {web_api}\n\nOnly entities backed by a detected source are created. Without Modbus the write entities (switch, numbers) are omitted entirely, because feed-in control only works over Modbus.",
+        "data": {
+          "entity_scope": "Entity scope"
         }
       },
       "control": {
-        "title": "Einspeiseregelung konfigurieren",
-        "description": "Die Einspeisegrenze ist der Startwert und kann danach jederzeit live über das Dashboard geändert werden.",
+        "title": "Configure feed-in control",
+        "description": "The feed-in limit is only the starting value and can be changed live from the dashboard at any time.",
         "data": {
-          "grid_sensor_entity_id": "Netz-Sensor (W, z.B. sensor.batteryflex_net_power)",
-          "invert_grid_sign": "Vorzeichen umkehren (negativ = Einspeisung, Standard: ein)",
-          "peak_power_wp": "Installierte Anlagenleistung (Wp)",
-          "feedin_limit_percent": "Einspeisegrenze Startwert (%)",
-          "deadband_w": "Totzone (W)",
-          "gain": "Regler-Verstärkung",
-          "min_setpoint_percent": "Minimales WR-Limit (%)",
-          "control_interval": "Regelzyklus (Sekunden)"
+          "grid_sensor_entity_id": "Grid sensor (W, e.g. sensor.batteryflex_net_power)",
+          "invert_grid_sign": "Invert sign (negative = export, default: on)",
+          "peak_power_wp": "Installed plant power (Wp)",
+          "feedin_limit_percent": "Feed-in limit starting value (%)",
+          "deadband_w": "Dead band (W)",
+          "gain": "Controller gain",
+          "min_setpoint_percent": "Minimum inverter limit (%)",
+          "control_interval": "Control cycle (seconds)"
         }
       }
     },
     "error": {
-      "cannot_connect": "Verbindung fehlgeschlagen. IP-Adresse, Passwort und Modbus-Einstellungen prüfen."
+      "cannot_connect": "Connection failed. Check IP address, password and Modbus settings.",
+      "cannot_connect_api": "The web API rejected the password or was unreachable. Check the password and IP address - or leave the password empty to run the integration over Modbus only.",
+      "no_source": "Neither Modbus/SunSpec nor the web API answered. Without a data source the integration cannot be set up: check IP address, Modbus port and unit ID, or enter a web API password."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Regelungsparameter anpassen",
+        "title": "Adjust scope and control parameters",
         "data": {
-          "grid_sensor_entity_id": "Netz-Sensor",
-          "invert_grid_sign": "Vorzeichen umkehren",
-          "peak_power_wp": "Installierte Anlagenleistung (Wp)",
-          "deadband_w": "Totzone (W)",
-          "gain": "Regler-Verstärkung",
-          "min_setpoint_percent": "Minimales WR-Limit (%)",
-          "control_interval": "Regelzyklus (Sekunden)",
-          "ac_power_id": "AC-Leistungs-ID (leer = automatisch; siehe Diagnose-Sensor 'Verfügbare Prozessdaten-IDs')"
+          "entity_scope": "Entity scope",
+          "grid_sensor_entity_id": "Grid sensor",
+          "invert_grid_sign": "Invert sign",
+          "peak_power_wp": "Installed plant power (Wp)",
+          "deadband_w": "Dead band (W)",
+          "gain": "Controller gain",
+          "min_setpoint_percent": "Minimum inverter limit (%)",
+          "control_interval": "Control cycle (seconds)",
+          "scan_interval": "Polling interval Modbus/SunSpec (seconds)",
+          "api_scan_interval": "Polling interval web API (seconds)",
+          "ac_power_id": "AC power process data ID (empty = auto, format 'module/id')"
         },
-        "description": "Bleibt der Sensor 'WR Ausgangsleistung AC' unbekannt, wurde die passende Prozessdaten-ID nicht automatisch erkannt. Aktiviere den Diagnose-Sensor 'Verfügbare Prozessdaten-IDs', suche dort die richtige ID heraus und trage sie unten ein."
+        "description": "Changing the scope takes effect after the automatic reload - the integration does not need to be set up again. Modbus/SunSpec polls fast (default 10 s), the web API much slower (default 30 s) - it is more expensive and mostly returns slow-moving statistics. On Steca/Kostal devices the AC output power lives in module 'devices:local:ac' (usually 'devices:local:ac/P' or 'devices:local:ac/InvOut_P') and is detected automatically. Only if that fails, pick the matching ID here. The dropdown lists every process data point reported by the device; the diagnostic sensor 'Verfügbare Prozessdaten-IDs' shows the same list including module mapping."
+      }
+    }
+  },
+  "selector": {
+    "entity_scope": {
+      "options": {
+        "minimal": "Minimal — only the essentials: power, yield and the control entities. Shortest entity list, lowest database load.",
+        "default": "Default — curated set: core values enabled, everything else created but disabled and one click away.",
+        "all": "All — every entity the device really delivers is enabled. The only exceptions are values the official Kostal integration deliberately disables plus registers for hardware that is not fitted (battery model 802). Recommended setting.",
+        "verbose": "Verbose — literally every register, including noise and debug values (scale factors, padding, heartbeats, timestamps, battery model 802). Not recommended for permanent operation (database load, lots of meaningless entities). For diagnosis and reverse engineering only."
+      }
+    }
+  },
+  "services": {
+    "rediscover": {
+      "name": "Re-run discovery",
+      "description": "Re-detects data sources, SunSpec models and process data, then reloads the integration. Newly found entities are added and vanished ones removed - without deleting and re-adding the integration.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Config entry",
+          "description": "Which entry to re-discover. If omitted, every entry of this integration is re-discovered."
+        }
       }
     }
   }

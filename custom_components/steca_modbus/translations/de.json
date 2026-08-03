@@ -3,15 +3,22 @@
     "step": {
       "user": {
         "title": "Steca Wechselrichter verbinden",
-        "description": "IP-Adresse gilt für beide Schnittstellen: Web-API (Port 80) und Modbus TCP (Port 1502).",
+        "description": "Die IP-Adresse gilt für beide Schnittstellen: Web-API (Port 80) und Modbus TCP (Port 1502). Beide Quellen sind optional - lass das Passwort leer, wenn du die Web-API nicht nutzen willst. Nach dem Absenden wird geprüft, welche Quelle tatsächlich antwortet.",
         "data": {
           "name": "Name",
           "host": "IP-Adresse",
           "port": "Modbus-Port",
           "unit_id": "Unit-ID",
-          "password": "Web-API Passwort (Wechselrichter-Oberfläche)",
+          "password": "Web-API Passwort (leer = Web-API nicht nutzen)",
           "scan_interval": "Abfrageintervall Modbus/SunSpec (Sekunden)",
           "api_scan_interval": "Abfrageintervall Web-API (Sekunden)"
+        }
+      },
+      "sources": {
+        "title": "Erkannte Datenquellen",
+        "description": "Modbus/SunSpec: {modbus} (gefundene Modelle: {models})\nWeb-API: {web_api}\n\nEs werden nur Entities angelegt, die von einer erkannten Quelle bedient werden. Ohne Modbus entfallen die Schreib-Entities (Schalter, Regler) vollständig, weil die Einspeiseregelung nur über Modbus funktioniert.",
+        "data": {
+          "entity_scope": "Umfang der Entities"
         }
       },
       "control": {
@@ -30,14 +37,17 @@
       }
     },
     "error": {
-      "cannot_connect": "Verbindung fehlgeschlagen. IP-Adresse, Passwort und Modbus-Einstellungen prüfen."
+      "cannot_connect": "Verbindung fehlgeschlagen. IP-Adresse, Passwort und Modbus-Einstellungen prüfen.",
+      "cannot_connect_api": "Die Web-API hat das Passwort nicht angenommen oder war nicht erreichbar. Passwort und IP-Adresse prüfen - oder das Passwortfeld leer lassen, um die Integration nur über Modbus zu betreiben.",
+      "no_source": "Weder Modbus/SunSpec noch die Web-API haben geantwortet. Ohne Datenquelle kann die Integration nicht eingerichtet werden: IP-Adresse, Modbus-Port und Unit-ID prüfen, oder ein Web-API-Passwort eintragen."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Regelungsparameter anpassen",
+        "title": "Umfang und Regelungsparameter anpassen",
         "data": {
+          "entity_scope": "Umfang der Entities",
           "grid_sensor_entity_id": "Netz-Sensor",
           "invert_grid_sign": "Vorzeichen umkehren",
           "peak_power_wp": "Installierte Anlagenleistung (Wp)",
@@ -49,7 +59,29 @@
           "api_scan_interval": "Abfrageintervall Web-API (Sekunden)",
           "ac_power_id": "AC-Leistungs-ID (leer = automatisch, Schreibweise 'modul/id')"
         },
-        "description": "Modbus/SunSpec liest schnell (Standard 10 s), die Web-API deutlich langsamer (Standard 30 s) - sie ist teurer und liefert überwiegend Statistikwerte. Die AC-Ausgangsleistung liegt beim Steca/Kostal im Modul 'devices:local:ac' (üblicherweise 'devices:local:ac/P' oder 'devices:local:ac/InvOut_P') und wird normalerweise automatisch erkannt. Nur falls das fehlschlägt, hier manuell die passende ID auswählen. Die Auswahlliste enthält alle vom Gerät gemeldeten Prozessdaten; der Diagnose-Sensor 'Verfügbare Prozessdaten-IDs' zeigt dieselbe Liste inklusive Modul-Zuordnung."
+        "description": "Eine Änderung des Umfangs wirkt nach dem automatischen Neuladen - die Integration muss dafür nicht neu eingerichtet werden. Modbus/SunSpec liest schnell (Standard 10 s), die Web-API deutlich langsamer (Standard 30 s) - sie ist teurer und liefert überwiegend Statistikwerte. Die AC-Ausgangsleistung liegt beim Steca/Kostal im Modul 'devices:local:ac' (üblicherweise 'devices:local:ac/P' oder 'devices:local:ac/InvOut_P') und wird normalerweise automatisch erkannt. Nur falls das fehlschlägt, hier manuell die passende ID auswählen. Die Auswahlliste enthält alle vom Gerät gemeldeten Prozessdaten; der Diagnose-Sensor 'Verfügbare Prozessdaten-IDs' zeigt dieselbe Liste inklusive Modul-Zuordnung."
+      }
+    }
+  },
+  "selector": {
+    "entity_scope": {
+      "options": {
+        "minimal": "Minimal — nur das Nötigste: Leistungen, Ertrag und die Regelung. Kürzeste Entity-Liste, geringste Datenbanklast.",
+        "default": "Standard — kuratierter Satz: Kernwerte aktiv, alles Weitere angelegt, aber deaktiviert und per Klick einschaltbar.",
+        "all": "Alle — jede Entity, die das Gerät wirklich liefert, ist aktiv. Ausgenommen bleiben nur Werte, die die offizielle Kostal-Integration bewusst deaktiviert, sowie Register für nicht verbaute Hardware (Batteriemodell 802). Empfohlene Einstellung.",
+        "verbose": "Verbose — wirklich alle Register, auch Rausch- und Debugwerte (Skalierungsfaktoren, Padding, Heartbeats, Zeitstempel, Batteriemodell 802). Nicht für den Dauerbetrieb empfohlen (Datenbanklast, viele nichtssagende Entities). Nur für Diagnose und Reverse Engineering."
+      }
+    }
+  },
+  "services": {
+    "rediscover": {
+      "name": "Erkennung erneut ausführen",
+      "description": "Erkennt Datenquellen, SunSpec-Modelle und Prozessdaten neu und lädt die Integration. Neu gefundene Entities kommen dazu, verschwundene werden entfernt - ohne die Integration löschen und neu hinzufügen zu müssen.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Konfigurationseintrag",
+          "description": "Auf welchen Eintrag die Erkennung angewendet wird. Ohne Angabe werden alle Einträge dieser Integration neu erkannt."
+        }
       }
     }
   }

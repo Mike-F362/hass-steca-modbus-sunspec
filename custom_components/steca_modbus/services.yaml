@@ -1,0 +1,7 @@
+rediscover:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: steca_modbus

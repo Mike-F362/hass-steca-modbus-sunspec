@@ -40,6 +40,10 @@ _NAN_U32 = 0xFFFFFFFF
 _NAN_I32 = -0x80000000
 _MAX_READ_COUNT = 123  # sichere FC3-Blockgröße
 
+# Key under which the undecoded register values are kept in a decoded model
+# dict. Leading underscore, so it can never clash with a SunSpec point name.
+RAW_KEY = "_raw"
+
 
 @dataclass
 class ModelLocation:
@@ -118,16 +122,29 @@ def _decode_points(
 
     result: dict[str, Any] = {}
     for p in points:
-        if p.type == "pad":
-            continue
         value = raw.get(p.key)
         if p.sf:
             sf_value = lookup.get(p.sf)
             result[p.key] = value * (10**sf_value) if value is not None and sf_value is not None else None
-        elif p.symbols and value is not None:
-            result[p.key] = p.symbols.get(value, value)
+        elif p.symbols:
+            # An enum value that is not in the symbol table must NOT be
+            # passed through raw: sensor.py turns points with symbols into
+            # SensorDeviceClass.ENUM entities whose `options` are exactly
+            # those symbols, and Home Assistant rejects any state outside
+            # that list with a ValueError. In SunSpec, 0 on an enum16
+            # conventionally means "not implemented", and vendor-specific
+            # codes above the standard range appear too. Both become None
+            # (state "unknown"); the undecoded number stays available in
+            # `raw` and is exposed as the `rohwert` attribute, so the case
+            # remains diagnosable.
+            result[p.key] = p.symbols.get(value) if value is not None else None
         else:
             result[p.key] = value
+
+    # Keep the undecoded values alongside the decoded ones. sensor.py reads
+    # them for the `rohwert` attribute; the key is prefixed with "_" so it
+    # can never collide with a SunSpec point name.
+    result[RAW_KEY] = raw
     return result, raw
 
 

@@ -1,25 +1,24 @@
-"""Sensoren: SunSpec (Modbus TCP), Web-API (pykoplenti) und Regelungsstatus.
+"""Sensors: SunSpec (Modbus TCP), web API (pykoplenti) and regulation status.
 
-Zwei unabhängige Lesequellen mit getrennten Intervallen:
+Two independent read sources with separate intervals, either of which may be
+absent (see __init__.py):
 
-1. **SunSpec über Modbus TCP** – schnell (Standard 10 s), direkt vom
-   Wechselrichter. Siehe `modbus_reader.py` / `sunspec_models.py`.
-2. **Web-API (pykoplenti)** – langsamer (Standard 30 s), dafür mit allen
-   Statistiken. Siehe `kostal_api.py` / `api_sensors.py`.
+1. **SunSpec over Modbus TCP** - fast (10 s by default), straight from the
+   inverter. See `modbus_reader.py` / `sunspec_models.py`.
+2. **Web API (pykoplenti)** - slower (30 s by default), but carries all the
+   statistics. See `kostal_api.py` / `api_sensors.py`.
 
-Daraus entstehen drei Sensorarten:
+Which entities are created and enabled is decided by `entity_plan.py` plus
+`entity_scope.py` - this module only turns a planned entity into a real one.
 
-- **Kombiniert** (`combined_sensors.py`): Werte, die es in BEIDEN Quellen
-  gibt – z. B. AC-Leistung, Frequenz, DC-Strings. Es entsteht nur eine
-  Entity; **Modbus hat Vorrang**, die Web-API ist Rückfallebene. Das
-  Attribut `quelle` zeigt, welcher Pfad den aktuellen Wert geliefert hat.
-- **Nur Web-API**: alle Statistiken (Tag/Monat/Jahr), Autarkie,
-  Eigenverbrauch, Hausverbrauch, Update-/Portalstatus.
-- **Nur SunSpec**: Temperaturen, Ereignis-Bitfelder, Typenschild (Modell
-  120), Common-Block (Modell 1).
-
-Wie bei der offiziellen Kostal-Integration wird ein Kernsatz aktiviert; der
-Rest ist angelegt, aber deaktiviert und per Klick einschaltbar.
+State safety
+------------
+Home Assistant validates the state against `device_class` and, for enums,
+against `options`. A state outside that contract raises a ValueError and the
+entity dies. Every value therefore passes `_coerce_*` before it is reported:
+enum states must be one of the declared options, numeric device classes must
+be numbers, and anything else becomes None ("unknown") with the undecoded
+value kept in the `rohwert` attribute so the case stays diagnosable.
 """
 from __future__ import annotations
 
@@ -38,145 +37,91 @@ from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from . import StecaRuntimeData, const
+from . import const, entity_plan
 from .api_sensors import ApiSensorDef
-from .combined_sensors import (
-    COMBINED_SENSORS,
-    COVERED_SUNSPEC_FIELDS,
-    CombinedSensorDef,
-)
+from .combined_sensors import CombinedSensorDef
 from .device import build_device_info
-from .sunspec_models import SUNSPEC_MODELS, SunSpecPoint
+from .modbus_reader import RAW_KEY
+from .sunspec_models import SunSpecPoint
 
-# Device-Class-Strings, die einen Momentanwert darstellen
+# Device-class strings that describe an instantaneous measurement.
 _MEASUREMENT_DEVICE_CLASSES = {
     "power", "current", "voltage", "frequency", "temperature",
     "apparent_power", "reactive_power", "power_factor", "battery",
 }
 _TOTAL_INCREASING_DEVICE_CLASSES = {"energy"}
 
+# Device classes whose state Home Assistant parses as a number. A string
+# state on any of these raises at runtime, so it is coerced to None instead.
+_NUMERIC_DEVICE_CLASSES = _MEASUREMENT_DEVICE_CLASSES | _TOTAL_INCREASING_DEVICE_CLASSES
+
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
-    runtime: StecaRuntimeData = hass.data[const.DOMAIN][entry.entry_id]
+    runtime = hass.data[const.DOMAIN][entry.entry_id]
 
     entities: list[SensorEntity] = []
+    for planned, enabled in entity_plan.for_platform(runtime, entity_plan.PLATFORM_SENSOR):
+        entity = _build(runtime, entry, planned, enabled)
+        if entity is not None:
+            entities.append(entity)
 
-    # 1. Kombinierte Sensoren (Modbus-Vorrang, Web-API als Fallback)
-    covered_api_keys = _build_combined(runtime, entry, entities)
-
-    # 2. Reine Web-API-Sensoren (alles, was kein kombinierter Sensor abdeckt)
-    _build_api(runtime, entry, entities, covered_api_keys)
-
-    # 3. Reine SunSpec-Sensoren
-    entities.extend(_build_sunspec_entities(runtime, entry))
-
-    # 4. Regelungs- und Diagnosesensoren
-    entities.append(ModbusSetpointSensor(runtime, entry))
-    entities.append(TargetExportSensor(runtime, entry))
-    entities.append(RegulationStatusSensor(runtime, entry))
-    entities.append(AvailableIdsSensor(runtime, entry))
-
+    runtime.report_unique_ids(
+        entity_plan.PLATFORM_SENSOR, {unique_id_of(e) for e in entities}
+    )
     async_add_entities(entities)
 
 
-# ── Aufbau der Entity-Listen ────────────────────────────────────────────────
-
-def _verfuegbare_api_keys(runtime: StecaRuntimeData) -> set[str]:
-    api = runtime.coordinator.api
-    return {f"{d.module_id}/{d.data_id}" for d in getattr(api, "sensor_defs", [])}
+def unique_id_of(entity) -> str | None:
+    """Read an entity's unique_id without depending on the Entity property."""
+    return getattr(entity, "_attr_unique_id", None)
 
 
-def _verfuegbare_sunspec_modelle(runtime: StecaRuntimeData) -> set[int]:
-    if runtime.sunspec_coordinator is None:
-        return set()
-    return set(runtime.sunspec_coordinator.reader.models)
-
-
-def _build_combined(
-    runtime: StecaRuntimeData, entry: ConfigEntry, entities: list[SensorEntity]
-) -> set[str]:
-    """Legt kombinierte Sensoren an, gibt die dadurch belegten API-Keys zurück."""
-    api_keys = _verfuegbare_api_keys(runtime)
-    modelle = _verfuegbare_sunspec_modelle(runtime)
-    belegt: set[str] = set()
-
-    for definition in COMBINED_SENSORS:
-        hat_sunspec = definition.sunspec_model in modelle
-        hat_api = definition.api_key in api_keys
-        if not hat_sunspec and not hat_api:
-            # Keine der beiden Quellen vorhanden -> keine Entity
-            continue
-        entities.append(
-            CombinedSensor(runtime, entry, definition, hat_sunspec, hat_api)
+def _build(runtime, entry: ConfigEntry, planned, enabled: bool) -> SensorEntity | None:
+    """Turn one planned entity into a sensor instance."""
+    if planned.kind == entity_plan.KIND_COMBINED:
+        return CombinedSensor(
+            runtime,
+            entry,
+            planned.definition,
+            planned.extra["has_sunspec"],
+            planned.extra["has_api"],
+            enabled=enabled,
         )
-        if definition.api_key:
-            belegt.add(definition.api_key)
-
-    return belegt
-
-
-def _build_api(
-    runtime: StecaRuntimeData,
-    entry: ConfigEntry,
-    entities: list[SensorEntity],
-    covered: set[str],
-) -> None:
-    for definition in getattr(runtime.coordinator.api, "sensor_defs", []):
-        if definition.key in covered:
-            continue
-        entities.append(ApiSensor(runtime, entry, definition))
-
-
-def _build_sunspec_entities(
-    runtime: StecaRuntimeData, entry: ConfigEntry
-) -> list[SensorEntity]:
-    coordinator = runtime.sunspec_coordinator
-    if coordinator is None:
-        return []
-
-    found_models = set(coordinator.reader.models)
-    entities: list[SensorEntity] = []
-
-    for model_id, model in SUNSPEC_MODELS.items():
-        if model_id not in found_models:
-            continue
-        belegt = COVERED_SUNSPEC_FIELDS.get(model_id, frozenset())
-
-        if model_id == 160:
-            modules = (coordinator.data or {}).get(160, {}).get("_modules", [])
-            for idx in range(len(modules)):
-                for point in model.repeating_points:
-                    if not point.name or point.key in belegt:
-                        continue
-                    entities.append(SunSpecMpptSensor(runtime, entry, point, idx))
-            continue
-
-        for point in model.points:
-            if not point.name or point.key in belegt:
-                continue
-            entities.append(
-                SunSpecPointSensor(
-                    runtime,
-                    entry,
-                    model_id,
-                    point,
-                    diagnostic=model.diagnostic or point.diagnostic,
-                    enabled_default=model.enabled_default and point.enabled_default,
-                )
-            )
-
-    return entities
+    if planned.kind == entity_plan.KIND_API:
+        return ApiSensor(runtime, entry, planned.definition, enabled=enabled)
+    if planned.kind == entity_plan.KIND_SUNSPEC:
+        return SunSpecPointSensor(
+            runtime,
+            entry,
+            planned.extra["model_id"],
+            planned.definition,
+            diagnostic=planned.diagnostic,
+            enabled=enabled,
+        )
+    if planned.kind == entity_plan.KIND_SUNSPEC_MPPT:
+        return SunSpecMpptSensor(
+            runtime,
+            entry,
+            planned.definition,
+            planned.extra["module_index"],
+            diagnostic=planned.diagnostic,
+            enabled=enabled,
+        )
+    if planned.kind == entity_plan.KIND_CONTROL:
+        factory = _CONTROL_SENSORS.get(planned.definition)
+        return factory(runtime, entry, enabled) if factory else None
+    return None
 
 
-def _device_info(runtime: StecaRuntimeData, entry: ConfigEntry) -> DeviceInfo:
-    info = runtime.coordinator.api.device_info or {}
-    common = (
-        runtime.sunspec_coordinator.common_info
-        if runtime.sunspec_coordinator is not None
-        else {}
-    )
+# ── Helpers ─────────────────────────────────────────────────────────────────
+
+def _device_info(runtime, entry: ConfigEntry) -> DeviceInfo:
+    coordinator = getattr(runtime, "coordinator", None)
+    info = (coordinator.api.device_info if coordinator is not None else None) or {}
+    sunspec = getattr(runtime, "sunspec_coordinator", None)
+    common = sunspec.common_info if sunspec is not None else {}
     return build_device_info(entry, info.get("sw_version"), common)
 
 
@@ -210,39 +155,99 @@ def _state_class_fuer_point(point: SunSpecPoint):
     return None
 
 
-# ── Basisklasse mit Zugriff auf beide Coordinator ───────────────────────────
+def _skaliere(value: Any, factor: float, precision: int) -> Any:
+    """Apply factor and rounding; non-numbers pass through unchanged."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value
+    try:
+        return round(float(value) * factor, precision)
+    except (TypeError, ValueError):
+        return value
 
-class _StecaSensorBase(CoordinatorEntity, SensorEntity):
-    """Hängt an einem Coordinator, kann aber auf beide zugreifen.
 
-    Kombinierte Sensoren müssen auf Aktualisierungen BEIDER Quellen
-    reagieren. CoordinatorEntity kennt nur einen – der zweite wird in
-    `async_added_to_hass()` als zusätzlicher Listener registriert.
+class _SafeStateMixin:
+    """Guarantees the reported state matches device_class/options.
+
+    Subclasses implement `_raw_state()`; `native_value` is what Home Assistant
+    sees. Anything that would violate the entity's own contract - an enum
+    value outside `options`, a string on a numeric device class, a
+    non-numeric value on a numeric state class - becomes None. The rejected
+    value is exposed through `state_problem` so the platform can put it in
+    the `rohwert` attribute rather than silently dropping it.
+    """
+
+    def _raw_state(self) -> Any:
+        raise NotImplementedError
+
+    def _coerce(self, value: Any) -> tuple[Any, Any]:
+        """Return `(state, rejected_value)`."""
+        if value is None:
+            return None, None
+
+        device_class = getattr(self, "_attr_device_class", None)
+        if device_class == SensorDeviceClass.ENUM:
+            options = getattr(self, "_attr_options", None) or []
+            return (value, None) if value in options else (None, value)
+
+        needs_number = (
+            str(device_class) in _NUMERIC_DEVICE_CLASSES
+            or getattr(self, "_attr_state_class", None) is not None
+        )
+        if needs_number and isinstance(value, str):
+            try:
+                return float(value), None
+            except ValueError:
+                return None, value
+        return value, None
+
+    @property
+    def native_value(self) -> Any:
+        state, _rejected = self._coerce(self._raw_state())
+        return state
+
+    @property
+    def state_problem(self) -> Any:
+        """The value that had to be dropped, or None if the state was fine."""
+        _state, rejected = self._coerce(self._raw_state())
+        return rejected
+
+
+# ── Base class with access to both coordinators ─────────────────────────────
+
+class _StecaSensorBase(_SafeStateMixin, CoordinatorEntity, SensorEntity):
+    """Attached to one coordinator, but able to read both.
+
+    Combined sensors must react to updates from BOTH sources. CoordinatorEntity
+    only knows one, so the second is registered as an extra listener in
+    `async_added_to_hass()`.
     """
 
     _attr_has_entity_name = True
 
-    def __init__(self, runtime: StecaRuntimeData, entry: ConfigEntry, primary) -> None:
+    def __init__(self, runtime, entry: ConfigEntry, primary) -> None:
         super().__init__(primary)
         self._runtime = runtime
-        self._api_coordinator = runtime.coordinator
-        self._sunspec_coordinator = runtime.sunspec_coordinator
+        self._api_coordinator = getattr(runtime, "coordinator", None)
+        self._sunspec_coordinator = getattr(runtime, "sunspec_coordinator", None)
+        self._control = getattr(runtime, "control", None)
         self._attr_device_info = _device_info(runtime, entry)
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-        for coordinator in (self._api_coordinator, self._sunspec_coordinator):
-            if coordinator is None or coordinator is self.coordinator:
+        for source in (self._api_coordinator, self._sunspec_coordinator, self._control):
+            if source is None or source is self.coordinator:
                 continue
-            add_listener = getattr(coordinator, "async_add_listener", None)
+            add_listener = getattr(source, "async_add_listener", None)
             if add_listener is None:
                 continue
             self.async_on_remove(add_listener(self.async_write_ha_state))
 
-    # -- Rohwerte der beiden Quellen -------------------------------------
+    # -- raw values of the two sources -----------------------------------
 
     def _api_raw(self, key: str | None) -> Any:
-        if not key:
+        if not key or self._api_coordinator is None:
             return None
         data = self._api_coordinator.data or {}
         return data.get(key)
@@ -261,39 +266,40 @@ class _StecaSensorBase(CoordinatorEntity, SensorEntity):
             return None
         return module[module_index].get(field)
 
+    def _sunspec_undecoded(
+        self, model_id: int, field: str, module_index: int | None = None
+    ) -> Any:
+        """The value as read from the register, before symbol/scale decoding."""
+        if self._sunspec_coordinator is None:
+            return None
+        data = self._sunspec_coordinator.data or {}
+        modell = data.get(model_id) or {}
+        if module_index is not None:
+            modules = modell.get("_modules") or []
+            if module_index >= len(modules):
+                return None
+            modell = modules[module_index]
+        return (modell.get(RAW_KEY) or {}).get(field)
 
-def _skaliere(value: Any, factor: float, precision: int) -> Any:
-    """Wendet Faktor und Rundung an; Nicht-Zahlen bleiben unverändert."""
-    if value is None:
-        return None
-    if isinstance(value, str):
-        return value
-    try:
-        return round(float(value) * factor, precision)
-    except (TypeError, ValueError):
-        return value
 
-
-# ── Kombinierter Sensor (Modbus-Vorrang) ────────────────────────────────────
+# ── Combined sensor (Modbus takes precedence) ───────────────────────────────
 
 class CombinedSensor(_StecaSensorBase):
-    """Ein Messwert aus zwei Quellen – SunSpec zuerst, Web-API als Fallback."""
+    """One measurement from two sources - SunSpec first, web API as fallback."""
 
     def __init__(
         self,
-        runtime: StecaRuntimeData,
+        runtime,
         entry: ConfigEntry,
         definition: CombinedSensorDef,
         hat_sunspec: bool,
         hat_api: bool,
+        *,
+        enabled: bool | None = None,
     ) -> None:
-        # Primärer Coordinator ist der, dessen Quelle Vorrang hat und
-        # tatsächlich existiert.
-        primary = (
-            runtime.sunspec_coordinator
-            if hat_sunspec and runtime.sunspec_coordinator is not None
-            else runtime.coordinator
-        )
+        # The primary coordinator is the one whose source wins and exists.
+        sunspec = getattr(runtime, "sunspec_coordinator", None)
+        primary = sunspec if hat_sunspec and sunspec is not None else runtime.coordinator
         super().__init__(runtime, entry, primary)
         self._def = definition
         self._hat_sunspec = hat_sunspec
@@ -306,7 +312,9 @@ class CombinedSensor(_StecaSensorBase):
         self._attr_state_class = _state_class(definition.state_class)
         if definition.icon:
             self._attr_icon = definition.icon
-        self._attr_entity_registry_enabled_default = definition.enabled_default
+        self._attr_entity_registry_enabled_default = (
+            definition.enabled_default if enabled is None else enabled
+        )
         if definition.diagnostic:
             self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
@@ -328,8 +336,7 @@ class CombinedSensor(_StecaSensorBase):
         roh = self._api_raw(self._def.api_key)
         return _skaliere(roh, self._def.api_factor, self._def.precision)
 
-    @property
-    def native_value(self) -> Any:
+    def _raw_state(self) -> Any:
         wert = self._wert_sunspec
         if wert is None:
             wert = self._wert_api
@@ -347,26 +354,35 @@ class CombinedSensor(_StecaSensorBase):
         else:
             quelle = "keine Quelle verfügbar"
 
-        return {
+        attrs: dict[str, Any] = {
             "quelle": quelle,
             "vorrang": "Modbus/SunSpec",
             "wert_modbus": wert_sunspec,
             "wert_web_api": wert_api,
         }
+        problem = self.state_problem
+        if problem is not None:
+            attrs["rohwert"] = problem
+        return attrs
 
 
-# ── Reiner Web-API-Sensor ───────────────────────────────────────────────────
+# ── Web-API-only sensor ─────────────────────────────────────────────────────
 
 class ApiSensor(_StecaSensorBase):
-    """Sensor für ein Prozessdatum der Web-API."""
+    """Sensor for one web API process datum."""
 
     def __init__(
-        self, runtime: StecaRuntimeData, entry: ConfigEntry, definition: ApiSensorDef
+        self,
+        runtime,
+        entry: ConfigEntry,
+        definition: ApiSensorDef,
+        *,
+        enabled: bool | None = None,
     ) -> None:
         super().__init__(runtime, entry, runtime.coordinator)
         self._def = definition
         self._attr_name = definition.name
-        # Schlüssel enthält "/" und ":" – für die unique_id normalisieren
+        # The key contains "/" and ":" - normalise it for the unique_id.
         sichere_id = definition.key.replace("/", "_").replace(":", "_")
         self._attr_unique_id = f"{entry.entry_id}_api_{sichere_id}"
         self._attr_native_unit_of_measurement = definition.unit
@@ -374,40 +390,47 @@ class ApiSensor(_StecaSensorBase):
         self._attr_state_class = _state_class(definition.state_class)
         if definition.icon:
             self._attr_icon = definition.icon
-        self._attr_entity_registry_enabled_default = definition.enabled_default
+        self._attr_entity_registry_enabled_default = (
+            definition.enabled_default if enabled is None else enabled
+        )
         if definition.diagnostic:
             self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    @property
-    def native_value(self) -> Any:
+    def _raw_state(self) -> Any:
         roh = self._api_raw(self._def.key)
         return _skaliere(roh, self._def.factor or 1.0, self._def.precision)
 
     @property
-    def extra_state_attributes(self) -> dict[str, str]:
-        return {
+    def extra_state_attributes(self) -> dict[str, Any]:
+        attrs: dict[str, Any] = {
             "quelle": "Web-API (pykoplenti)",
             "prozessdatum": self._def.key,
         }
+        problem = self.state_problem
+        if problem is not None:
+            attrs["rohwert"] = problem
+        return attrs
 
 
-# ── Regelungs- und Diagnosesensoren ─────────────────────────────────────────
+# ── Regulation and diagnostic sensors ───────────────────────────────────────
 
 class ModbusSetpointSensor(_StecaSensorBase):
-    """WR-Limit – intern gehalten, da Register 40217 = 0 zurückliefert."""
+    """Inverter limit - held in memory, register 40217 always reads back 0."""
 
     _attr_name = "WR-Limit (Modbus gesetzt)"
     _attr_native_unit_of_measurement = "%"
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_icon = "mdi:transmission-tower-export"
 
-    def __init__(self, runtime: StecaRuntimeData, entry: ConfigEntry) -> None:
-        super().__init__(runtime, entry, runtime.coordinator)
+    def __init__(self, runtime, entry: ConfigEntry, enabled: bool = True) -> None:
+        super().__init__(runtime, entry, _primary_coordinator(runtime))
         self._attr_unique_id = f"{entry.entry_id}_modbus_setpoint"
+        self._attr_entity_registry_enabled_default = enabled
 
-    @property
-    def native_value(self) -> float:
-        return round(self._api_coordinator.current_setpoint_pct, 1)
+    def _raw_state(self) -> float | None:
+        if self._control is None:
+            return None
+        return round(self._control.current_setpoint_pct, 1)
 
     @property
     def extra_state_attributes(self) -> dict[str, str]:
@@ -415,20 +438,20 @@ class ModbusSetpointSensor(_StecaSensorBase):
 
 
 class TargetExportSensor(_StecaSensorBase):
-    """Berechnete Ziel-Einspeisegrenze in Watt."""
+    """Calculated feed-in target in watts."""
 
     _attr_name = "Ziel-Einspeisegrenze"
     _attr_native_unit_of_measurement = UnitOfPower.WATT
     _attr_device_class = SensorDeviceClass.POWER
     _attr_state_class = SensorStateClass.MEASUREMENT
 
-    def __init__(self, runtime: StecaRuntimeData, entry: ConfigEntry) -> None:
-        super().__init__(runtime, entry, runtime.coordinator)
+    def __init__(self, runtime, entry: ConfigEntry, enabled: bool = True) -> None:
+        super().__init__(runtime, entry, _primary_coordinator(runtime))
         self._controller = runtime.controller
         self._attr_unique_id = f"{entry.entry_id}_target_export_w"
+        self._attr_entity_registry_enabled_default = enabled
 
-    @property
-    def native_value(self) -> float:
+    def _raw_state(self) -> float:
         return round(self._controller.target_export_w, 1)
 
     @property
@@ -441,58 +464,72 @@ class TargetExportSensor(_StecaSensorBase):
 
 
 class RegulationStatusSensor(_StecaSensorBase):
-    """Zeigt an, was die Regelung im letzten Zyklus entschieden hat."""
+    """Shows what the controller decided in its last cycle."""
 
     _attr_name = "Regelungs-Status"
     _attr_icon = "mdi:information-outline"
 
-    def __init__(self, runtime: StecaRuntimeData, entry: ConfigEntry) -> None:
-        super().__init__(runtime, entry, runtime.coordinator)
+    def __init__(self, runtime, entry: ConfigEntry, enabled: bool = True) -> None:
+        super().__init__(runtime, entry, _primary_coordinator(runtime))
         self._controller = runtime.controller
         self._attr_unique_id = f"{entry.entry_id}_regulation_status"
+        self._attr_entity_registry_enabled_default = enabled
 
-    @property
-    def native_value(self) -> str:
+    def _raw_state(self) -> str:
         return self._controller.last_reason[:250]
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         cfg = self._controller.config
-        return {
+        control = self._control
+        writer = getattr(control, "writer", None) if control else None
+        controller = self._controller
+
+        attrs = {
             "quelle": "Regelung (intern)",
             "netz_sensor": cfg.grid_sensor_entity_id,
             "vorzeichen_invertiert": cfg.invert_grid_sign,
             "anlagenleistung_wp": cfg.peak_power_wp,
             "schwelle_pct": cfg.feedin_limit_percent,
-            "ziel_einspeisung_w": round(self._controller.target_export_w, 1),
+            "ziel_einspeisung_w": round(controller.target_export_w, 1),
             "totband_w": round(max(cfg.peak_power_wp * 0.012, cfg.deadband_w), 1),
             "gain": cfg.gain,
             "min_limit_pct": cfg.min_setpoint_percent,
-            "regelung_aktiv": self._api_coordinator.regulation_enabled,
-            "aktuelles_wr_limit_pct": self._api_coordinator.current_setpoint_pct,
+            "regelung_aktiv": control.regulation_enabled if control else None,
+            # This is the last value we successfully WROTE, not a reading -
+            # the register is write-only. If writes are failing it therefore
+            # still shows the last value that actually got through.
+            "aktuelles_wr_limit_pct": control.current_setpoint_pct if control else None,
         }
+
+        # Write-path health, so a failing curtailment is visible in the UI
+        # instead of only in the log.
+        attrs["schreibfehler_in_folge"] = getattr(controller, "write_failures", 0)
+        attrs["schreiben_moeglich"] = not getattr(controller, "write_blocked", False)
+        if writer is not None:
+            attrs["schreibstrategie"] = getattr(writer, "strategy", None) or "noch nicht ermittelt"
+        return attrs
 
 
 class AvailableIdsSensor(_StecaSensorBase):
-    """Diagnose: welche Prozessdaten-IDs liefert das Gerät?
+    """Diagnostics: which process data IDs does the device deliver?
 
-    Der State zeigt die erkannte AC-Leistungsquelle als "modul/id". Die
-    Attribute listen alle verfügbaren IDs modul-qualifiziert auf – genau in
-    der Schreibweise für das Feld "AC-Leistungs-ID" im Options-Flow.
+    The state is the detected AC power source as "module/id". The attributes
+    list every available ID module-qualified - exactly the spelling the
+    options flow expects in the "AC power ID" field.
     """
 
     _attr_name = "Verfügbare Prozessdaten-IDs"
     _attr_icon = "mdi:format-list-bulleted"
-    _attr_entity_registry_enabled_default = False
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    def __init__(self, runtime: StecaRuntimeData, entry: ConfigEntry) -> None:
+    def __init__(self, runtime, entry: ConfigEntry, enabled: bool = False) -> None:
         super().__init__(runtime, entry, runtime.coordinator)
         self._api = runtime.coordinator.api
         self._attr_unique_id = f"{entry.entry_id}_available_ids"
+        self._attr_entity_registry_enabled_default = enabled
 
-    @property
-    def native_value(self) -> str:
+    def _raw_state(self) -> str:
         return self._api.ac_power_source or "nicht erkannt"
 
     @property
@@ -511,6 +548,7 @@ class AvailableIdsSensor(_StecaSensorBase):
             "module": {m: len(i) for m, i in sorted(by_module.items())},
             "angelegte_api_sensoren": len(sensor_defs),
             "gefundene_sunspec_modelle": sunspec_modelle,
+            "entity_umfang": getattr(self._runtime, "scope", None),
             "verfuegbare_ids": ids,
             "ids_je_modul": by_module,
             "hinweis": (
@@ -522,78 +560,119 @@ class AvailableIdsSensor(_StecaSensorBase):
         }
 
 
-# ── Reine SunSpec-Entities ──────────────────────────────────────────────────
+def _primary_coordinator(runtime):
+    """Whichever coordinator exists - control sensors work with either."""
+    return getattr(runtime, "coordinator", None) or runtime.sunspec_coordinator
+
+
+_CONTROL_SENSORS = {
+    "modbus_setpoint": ModbusSetpointSensor,
+    "target_export_w": TargetExportSensor,
+    "regulation_status": RegulationStatusSensor,
+    "available_ids": AvailableIdsSensor,
+}
+
+
+# ── SunSpec-only entities ───────────────────────────────────────────────────
 
 class SunSpecPointSensor(_StecaSensorBase):
-    """Sensor für ein SunSpec-Registerfeld (Modell 1/103/120/802)."""
+    """Sensor for a SunSpec register field (models 1/103/120/160/802)."""
 
     def __init__(
         self,
-        runtime: StecaRuntimeData,
+        runtime,
         entry: ConfigEntry,
         model_id: int,
         point: SunSpecPoint,
         *,
         diagnostic: bool,
-        enabled_default: bool,
+        enabled: bool,
     ) -> None:
         super().__init__(runtime, entry, runtime.sunspec_coordinator)
         self._model_id = model_id
         self._point = point
-        self._attr_name = point.name
+        # Scale-factor and padding points have no display name; in the
+        # verbose scope they still become entities, so fall back to the
+        # register key rather than producing a nameless entity.
+        self._attr_name = point.name or f"Register {point.key}"
         self._attr_unique_id = f"{entry.entry_id}_sunspec_{model_id}_{point.key}"
         self._attr_native_unit_of_measurement = point.unit
         self._attr_device_class = _device_class(point.device_class, point.symbols)
         self._attr_state_class = _state_class_fuer_point(point)
         if point.symbols:
             self._attr_options = sorted(set(point.symbols.values()))
-        self._attr_entity_registry_enabled_default = enabled_default
+        self._attr_entity_registry_enabled_default = enabled
         if diagnostic:
             self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    @property
-    def native_value(self) -> Any:
+    def _raw_state(self) -> Any:
         return self._sunspec_raw(self._model_id, self._point.key)
 
     @property
-    def extra_state_attributes(self) -> dict[str, str]:
-        return {
+    def extra_state_attributes(self) -> dict[str, Any]:
+        attrs: dict[str, Any] = {
             "quelle": f"SunSpec Modbus, Modell {self._model_id}",
             "beschreibung": self._point.description,
         }
+        # For enums the decoder already dropped unmapped values; expose the
+        # register content so an unknown code can still be identified.
+        if self._point.symbols and self._raw_state() is None:
+            undecoded = self._sunspec_undecoded(self._model_id, self._point.key)
+            if undecoded is not None:
+                attrs["rohwert"] = undecoded
+        problem = self.state_problem
+        if problem is not None:
+            attrs["rohwert"] = problem
+        return attrs
 
 
 class SunSpecMpptSensor(_StecaSensorBase):
-    """Sensor für ein Feld im Wiederholblock von Modell 160 (MPPT)."""
+    """Sensor for a field in the repeating block of model 160 (MPPT)."""
 
     def __init__(
         self,
-        runtime: StecaRuntimeData,
+        runtime,
         entry: ConfigEntry,
         point: SunSpecPoint,
         module_index: int,
+        *,
+        diagnostic: bool | None = None,
+        enabled: bool | None = None,
     ) -> None:
         super().__init__(runtime, entry, runtime.sunspec_coordinator)
         self._point = point
         self._module_index = module_index
-        self._attr_name = f"{point.name} Tracker {module_index + 1}"
+        name = point.name or f"Register {point.key}"
+        self._attr_name = f"{name} Tracker {module_index + 1}"
         self._attr_unique_id = f"{entry.entry_id}_sunspec_160_{module_index}_{point.key}"
         self._attr_native_unit_of_measurement = point.unit
         self._attr_device_class = _device_class(point.device_class, point.symbols)
         self._attr_state_class = _state_class_fuer_point(point)
         if point.symbols:
             self._attr_options = sorted(set(point.symbols.values()))
-        self._attr_entity_registry_enabled_default = point.enabled_default
-        if point.diagnostic:
+        self._attr_entity_registry_enabled_default = (
+            point.enabled_default if enabled is None else enabled
+        )
+        is_diagnostic = point.diagnostic if diagnostic is None else diagnostic
+        if is_diagnostic:
             self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    @property
-    def native_value(self) -> Any:
+    def _raw_state(self) -> Any:
         return self._sunspec_raw(160, self._point.key, self._module_index)
 
     @property
-    def extra_state_attributes(self) -> dict[str, str]:
-        return {
+    def extra_state_attributes(self) -> dict[str, Any]:
+        attrs: dict[str, Any] = {
             "quelle": "SunSpec Modbus, Modell 160 (MPPT)",
             "beschreibung": self._point.description,
         }
+        if self._point.symbols and self._raw_state() is None:
+            undecoded = self._sunspec_undecoded(
+                160, self._point.key, self._module_index
+            )
+            if undecoded is not None:
+                attrs["rohwert"] = undecoded
+        problem = self.state_problem
+        if problem is not None:
+            attrs["rohwert"] = problem
+        return attrs

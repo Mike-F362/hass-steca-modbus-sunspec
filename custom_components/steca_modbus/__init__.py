@@ -24,7 +24,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import entity_registry as er
 
-from . import const, entity_scope
+from . import const, debug_hook, entity_scope
 from .coordinator import StecaCoordinator, SunSpecCoordinator
 from .feedin_controller import ControllerConfig, FeedInController
 from .kostal_api import KostalApiReader
@@ -206,6 +206,11 @@ def _resolve_peak_power(data: dict, coordinator: StecaCoordinator | None) -> flo
 # ── Entry lifecycle ─────────────────────────────────────────────────────────
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    # Attach to a listening PyCharm debugger when STECA_PYDEVD is set. No-op
+    # otherwise, and never fatal - see debug_hook.py. Done first so
+    # breakpoints anywhere below are already active.
+    await hass.async_add_executor_job(debug_hook.maybe_attach)
+
     data = {**entry.data, **entry.options}
     scope = entity_scope.normalize(data.get(const.CONF_ENTITY_SCOPE))
 

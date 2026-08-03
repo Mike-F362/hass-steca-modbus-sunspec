@@ -58,6 +58,7 @@ def _install_homeassistant_stubs():
         SENSOR = "sensor"
         NUMBER = "number"
         SWITCH = "switch"
+        BUTTON = "button"
 
     class _Unit(str):
         pass
@@ -117,6 +118,23 @@ def _install_homeassistant_stubs():
     event = _mod("homeassistant.helpers.event")
     event.async_track_state_change_event = lambda *a, **k: (lambda: None)
     event.async_track_time_interval = lambda *a, **k: (lambda: None)
+
+    exc = _mod("homeassistant.exceptions")
+
+    class HomeAssistantError(Exception):
+        pass
+
+    class ConfigEntryNotReady(HomeAssistantError):
+        pass
+
+    exc.HomeAssistantError = HomeAssistantError
+    exc.ConfigEntryNotReady = ConfigEntryNotReady
+
+    # entity_registry is only used for pruning stale entities; the unit
+    # tests never touch a real registry.
+    er = _mod("homeassistant.helpers.entity_registry")
+    er.async_get = lambda hass: None
+    er.async_entries_for_config_entry = lambda registry, entry_id: []
 
     uc = _mod("homeassistant.helpers.update_coordinator")
 
@@ -279,6 +297,13 @@ def _install_homeassistant_stubs():
         pass
 
     switch.SwitchEntity = SwitchEntity
+
+    button = _mod("homeassistant.components.button")
+
+    class ButtonEntity:
+        pass
+
+    button.ButtonEntity = ButtonEntity
 
 
 def _install_pykoplenti_stub():

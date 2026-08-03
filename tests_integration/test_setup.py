@@ -87,16 +87,202 @@ async def test_unload(hass, mock_api, mock_writer, config_data):
 async def test_diagnose_sensor_listet_verfuegbare_ids(
     hass, mock_api, mock_writer, config_data
 ):
-    """Der Diagnose-Sensor ist standardmäßig deaktiviert, aber registriert."""
+    """Der Diagnose-Sensor existiert; ob er aktiv ist, hängt am Umfang."""
     from homeassistant.helpers import entity_registry as er
 
-    entry = await _setup(hass, config_data)
+    entry = await _setup(hass, dict(config_data, entity_scope="default"))
     ent_reg = er.async_get(hass)
 
     entities = er.async_entries_for_config_entry(ent_reg, entry.entry_id)
     diag = [e for e in entities if e.unique_id.endswith("_available_ids")]
     assert len(diag) == 1
-    assert diag[0].disabled_by is not None  # standardmäßig ausgeblendet
+    # Stufe "default" = kuratierter Satz -> Diagnose bleibt ausgeblendet
+    assert diag[0].disabled_by is not None
+
+
+async def test_diagnose_sensor_ist_in_stufe_all_aktiv(
+    hass, mock_api, mock_writer, config_data
+):
+    from homeassistant.helpers import entity_registry as er
+
+    entry = await _setup(hass, dict(config_data, entity_scope="all"))
+    ent_reg = er.async_get(hass)
+
+    diag = [
+        e
+        for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
+        if e.unique_id.endswith("_available_ids")
+    ]
+    assert len(diag) == 1
+    assert diag[0].disabled_by is None
+
+
+# ── Entity-Umfang ────────────────────────────────────────────────────────────
+
+async def test_umfang_minimal_legt_deutlich_weniger_an(
+    hass, mock_api, mock_writer, mock_sunspec_reader_mit_modellen, config_data
+):
+    from homeassistant.helpers import entity_registry as er
+
+    entry_all = await _setup(hass, dict(config_data, entity_scope="all"))
+    ent_reg = er.async_get(hass)
+    viele = len(er.async_entries_for_config_entry(ent_reg, entry_all.entry_id))
+    assert await hass.config_entries.async_remove(entry_all.entry_id)
+    await hass.async_block_till_done()
+
+    entry_min = await _setup(hass, dict(config_data, entity_scope="minimal"))
+    wenige = len(er.async_entries_for_config_entry(ent_reg, entry_min.entry_id))
+    assert wenige < viele
+
+
+async def test_umfang_verbose_legt_skalierungsfaktoren_an(
+    hass, mock_api, mock_writer, mock_sunspec_reader_mit_modellen, config_data
+):
+    from homeassistant.helpers import entity_registry as er
+
+    entry = await _setup(hass, dict(config_data, entity_scope="verbose"))
+    ent_reg = er.async_get(hass)
+    unique_ids = {
+        e.unique_id
+        for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
+    }
+    assert any(u.endswith("_sunspec_103_W_SF") for u in unique_ids)
+    assert any("_sunspec_802_" in u for u in unique_ids)
+
+
+async def test_umfangswechsel_entfernt_ueberzaehlige_entities(
+    hass, mock_api, mock_writer, mock_sunspec_reader_mit_modellen, config_data
+):
+    """Stufe verkleinern -> die Registry darf keine Karteileichen behalten."""
+    from homeassistant.helpers import entity_registry as er
+
+    entry = await _setup(hass, dict(config_data, entity_scope="verbose"))
+    ent_reg = er.async_get(hass)
+    vorher = len(er.async_entries_for_config_entry(ent_reg, entry.entry_id))
+
+    hass.config_entries.async_update_entry(
+        entry, options={"entity_scope": "minimal"}
+    )
+    await hass.async_block_till_done()
+
+    nachher = len(er.async_entries_for_config_entry(ent_reg, entry.entry_id))
+    assert nachher < vorher
+
+
+# ── Dynamische Einrichtung: jede Quelle für sich optional ────────────────────
+
+async def test_ohne_modbus_gibt_es_keine_schreib_entities(
+    hass, mock_api, mock_writer, config_data
+):
+    """Modbus nicht erreichbar -> Schalter/Regler entstehen gar nicht erst."""
+    from unittest.mock import AsyncMock
+
+    from homeassistant.helpers import entity_registry as er
+
+    mock_writer.async_test = AsyncMock(side_effect=ConnectionError("no route"))
+    entry = await _setup(hass, config_data)
+
+    assert entry.state is ConfigEntryState.LOADED
+    ent_reg = er.async_get(hass)
+    domains = {
+        e.entity_id.split(".")[0]
+        for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
+    }
+    assert "switch" not in domains
+    assert "number" not in domains
+
+
+async def test_ohne_web_api_laedt_die_integration_trotzdem(
+    hass, mock_writer, mock_sunspec_reader_mit_modellen, config_data
+):
+    """Kein Passwort -> Web-API aus, SunSpec-Sensoren bleiben."""
+    from homeassistant.helpers import entity_registry as er
+
+    cfg = dict(config_data)
+    cfg.pop("password", None)
+    entry = await _setup(hass, cfg)
+
+    assert entry.state is ConfigEntryState.LOADED
+    runtime = hass.data[DOMAIN][entry.entry_id]
+    assert runtime.coordinator is None
+    assert runtime.sunspec_coordinator is not None
+
+    ent_reg = er.async_get(hass)
+    unique_ids = {
+        e.unique_id
+        for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
+    }
+    assert any("_sunspec_103_" in u for u in unique_ids)
+    assert not any("_api_" in u for u in unique_ids)
+
+
+async def test_ohne_jede_quelle_scheitert_das_setup(
+    hass, mock_writer, mock_sunspec_reader, config_data
+):
+    from unittest.mock import AsyncMock
+
+    mock_writer.async_test = AsyncMock(side_effect=ConnectionError("no route"))
+    cfg = dict(config_data)
+    cfg.pop("password", None)
+
+    entry = await _setup(hass, cfg)
+    assert entry.state is not ConfigEntryState.LOADED
+
+
+# ── Re-Discovery ─────────────────────────────────────────────────────────────
+
+async def test_rediscover_service_ist_registriert(
+    hass, mock_api, mock_writer, config_data
+):
+    await _setup(hass, config_data)
+    assert hass.services.has_service(DOMAIN, "rediscover")
+
+
+async def test_rediscover_button_existiert(hass, mock_api, mock_writer, config_data):
+    from homeassistant.helpers import entity_registry as er
+
+    entry = await _setup(hass, config_data)
+    ent_reg = er.async_get(hass)
+    buttons = [
+        e
+        for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
+        if e.entity_id.startswith("button.")
+    ]
+    assert len(buttons) == 1
+
+
+async def test_rediscover_nimmt_neu_gefundene_entities_auf(
+    hass, mock_api, mock_writer, mock_sunspec_reader, config_data
+):
+    """Erst ohne SunSpec-Modelle, nach der Neuerkennung mit."""
+    from unittest.mock import AsyncMock
+
+    from homeassistant.helpers import entity_registry as er
+    from custom_components.steca_modbus.modbus_reader import ModelLocation
+
+    entry = await _setup(hass, config_data)
+    ent_reg = er.async_get(hass)
+    vorher = {
+        e.unique_id
+        for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
+    }
+    assert not any("_sunspec_" in u for u in vorher)
+
+    models = {103: ModelLocation(103, 40072, 50)}
+    mock_sunspec_reader.models = models
+    mock_sunspec_reader.async_discover = AsyncMock(return_value=models)
+    mock_sunspec_reader.async_read_all = AsyncMock(return_value={103: {"W": 2288}})
+
+    await hass.services.async_call(
+        DOMAIN, "rediscover", {"config_entry_id": entry.entry_id}, blocking=True
+    )
+    await hass.async_block_till_done()
+
+    nachher = {
+        e.unique_id
+        for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
+    }
+    assert any("_sunspec_103_" in u for u in nachher)
 
 
 async def test_ac_power_id_override_wird_durchgereicht(

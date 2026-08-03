@@ -84,17 +84,31 @@ def maybe_attach() -> bool:
         )
         return False
 
+    # suspend=False: attach and keep running. With suspend=True Home Assistant
+    # would freeze here until you hit Resume in the IDE, which usually trips
+    # the setup timeout.
+    #
+    # The stdout/stderr keywords were renamed to snake_case somewhere around
+    # the 262 builds (PyCharm 2026.2); older builds only know the camelCase
+    # spelling. Try the new names first and fall back, so the same code works
+    # against both.
     try:
-        # suspend=False: attach and keep running. With suspend=True Home
-        # Assistant would freeze here until you hit Resume in the IDE, which
-        # usually trips the setup timeout.
-        pydevd_pycharm.settrace(
-            host,
-            port=port,
-            stdoutToServer=True,
-            stderrToServer=True,
-            suspend=False,
-        )
+        try:
+            pydevd_pycharm.settrace(
+                host,
+                port=port,
+                stdout_to_server=True,
+                stderr_to_server=True,
+                suspend=False,
+            )
+        except TypeError:
+            pydevd_pycharm.settrace(
+                host,
+                port=port,
+                stdoutToServer=True,
+                stderrToServer=True,
+                suspend=False,
+            )
     except Exception as err:  # noqa: BLE001 - never break startup
         _LOGGER.warning(
             "Could not attach to the PyCharm debugger at %s:%s - is the "

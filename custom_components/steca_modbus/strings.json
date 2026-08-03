@@ -1,0 +1,53 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Steca Wechselrichter verbinden",
+        "description": "IP-Adresse gilt für beide Schnittstellen: Web-API (Port 80) und Modbus TCP (Port 1502).",
+        "data": {
+          "name": "Name",
+          "host": "IP-Adresse",
+          "port": "Modbus-Port",
+          "unit_id": "Unit-ID",
+          "password": "Web-API Passwort (Wechselrichter-Oberfläche)",
+          "scan_interval": "Abfrageintervall (Sekunden)"
+        }
+      },
+      "control": {
+        "title": "Einspeiseregelung konfigurieren",
+        "description": "Die Einspeisegrenze ist der Startwert und kann danach jederzeit live über das Dashboard geändert werden.",
+        "data": {
+          "grid_sensor_entity_id": "Netz-Sensor (W, z.B. sensor.batteryflex_net_power)",
+          "invert_grid_sign": "Vorzeichen umkehren (negativ = Einspeisung, Standard: ein)",
+          "peak_power_wp": "Installierte Anlagenleistung (Wp)",
+          "feedin_limit_percent": "Einspeisegrenze Startwert (%)",
+          "deadband_w": "Totzone (W)",
+          "gain": "Regler-Verstärkung",
+          "min_setpoint_percent": "Minimales WR-Limit (%)",
+          "control_interval": "Regelzyklus (Sekunden)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Verbindung fehlgeschlagen. IP-Adresse, Passwort und Modbus-Einstellungen prüfen."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Regelungsparameter anpassen",
+        "data": {
+          "grid_sensor_entity_id": "Netz-Sensor",
+          "invert_grid_sign": "Vorzeichen umkehren",
+          "peak_power_wp": "Installierte Anlagenleistung (Wp)",
+          "deadband_w": "Totzone (W)",
+          "gain": "Regler-Verstärkung",
+          "min_setpoint_percent": "Minimales WR-Limit (%)",
+          "control_interval": "Regelzyklus (Sekunden)",
+          "ac_power_id": "AC-Leistungs-ID (leer = automatisch; siehe Diagnose-Sensor 'Verfügbare Prozessdaten-IDs')"
+        },
+        "description": "Bleibt der Sensor 'WR Ausgangsleistung AC' unbekannt, wurde die passende Prozessdaten-ID nicht automatisch erkannt. Aktiviere den Diagnose-Sensor 'Verfügbare Prozessdaten-IDs', suche dort die richtige ID heraus und trage sie unten ein."
+      }
+    }
+  }
+}

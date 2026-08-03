@@ -1,0 +1,14 @@
+{
+  "domain": "steca_modbus",
+  "name": "Steca Wechselrichter",
+  "codeowners": [],
+  "config_flow": true,
+  "documentation": "https://github.com/yourname/steca_modbus",
+  "iot_class": "local_polling",
+  "requirements": [
+    "pymodbus>=3.7.0,<4.0.0",
+    "pykoplenti>=0.7.0",
+    "aiohttp>=3.9.0"
+  ],
+  "version": "1.7.0"
+}

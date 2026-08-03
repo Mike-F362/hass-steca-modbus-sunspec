@@ -1,0 +1,7 @@
+# Für die HA-Integrationstests (tests_integration/) – eigenes venv empfohlen:
+#   python -m venv .venv-ha
+#   .venv-ha/bin/pip install -r requirements-test-ha.txt
+#   .venv-ha/bin/pytest tests_integration/ -v
+pytest-homeassistant-custom-component>=0.13
+pymodbus>=3.7.0,<4.0.0
+pykoplenti>=0.7.0

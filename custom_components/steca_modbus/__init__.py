@@ -29,6 +29,7 @@ from .coordinator import StecaCoordinator, SunSpecCoordinator
 from .feedin_controller import ControllerConfig, FeedInController
 from .kostal_api import KostalApiReader
 from .limit_control import LimitControl
+from .modbus_hub import ModbusHub
 from .modbus_reader import SunSpecReader
 from .modbus_writer import ModbusWriter
 
@@ -97,7 +98,16 @@ async def _async_setup_modbus(
     supported model yields no SunSpec sensors.
     """
     unit_id = data.get(const.CONF_UNIT_ID, const.DEFAULT_UNIT_ID)
-    writer = ModbusWriter(host=data[CONF_HOST], port=data[CONF_PORT], unit_id=unit_id)
+
+    # One connection for reading and writing. Two separate clients made every
+    # write fail with ILLEGAL DATA ADDRESS while reads kept working; Home
+    # Assistant's own modbus hub uses a single locked client and succeeds on
+    # the very same register. See modbus_hub.py.
+    hub = ModbusHub(host=data[CONF_HOST], port=data[CONF_PORT], unit_id=unit_id)
+
+    writer = ModbusWriter(
+        host=data[CONF_HOST], port=data[CONF_PORT], unit_id=unit_id, hub=hub
+    )
     try:
         await writer.async_test()
     except Exception as err:  # noqa: BLE001
@@ -108,11 +118,13 @@ async def _async_setup_modbus(
             data[CONF_PORT],
             err,
         )
-        await writer.async_close()
+        await hub.async_close()
         return None, None
     control = LimitControl(writer)
 
-    reader = SunSpecReader(host=data[CONF_HOST], port=data[CONF_PORT], unit_id=unit_id)
+    reader = SunSpecReader(
+        host=data[CONF_HOST], port=data[CONF_PORT], unit_id=unit_id, hub=hub
+    )
     coordinator: SunSpecCoordinator | None = None
     try:
         found = await reader.async_discover()

@@ -40,8 +40,9 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 
-from pymodbus.client import AsyncModbusTcpClient
 from pymodbus.exceptions import ModbusException
+
+from .modbus_hub import ModbusHub
 
 # Fallback addresses for the layout observed on this device.
 REG_WMAXLIMPCT = 40217      # uint16, percent 0-100 (SF=0)
@@ -75,14 +76,18 @@ class ModbusWriter:
         unit_id: int,
         limit_register: int = REG_WMAXLIMPCT,
         enable_register: int = REG_WMAXLIMPCT_ENA,
+        hub: ModbusHub | None = None,
     ) -> None:
         self._host = host
         self._port = port
         self._unit_id = unit_id
         self._reg_limit = limit_register
         self._reg_enable = enable_register
-        self._client = AsyncModbusTcpClient(host, port=port)
-        self._lock = asyncio.Lock()
+        # Shared with the reader. Writing over a second connection to the
+        # same inverter was rejected with ILLEGAL DATA ADDRESS even though
+        # the identical request from Home Assistant's own modbus hub
+        # succeeded - see modbus_hub.py.
+        self._hub = hub or ModbusHub(host, port, unit_id)
         # Strategy that the device accepted; None until the first probe.
         self._strategy: str | None = None
         # Set once every strategy has failed - stops further attempts.
@@ -115,14 +120,6 @@ class ModbusWriter:
 
     # -- low level --------------------------------------------------------
 
-    async def _ensure_connected(self) -> None:
-        if not self._client.connected:
-            await self._client.connect()
-            if not self._client.connected:
-                raise ConnectionError(
-                    f"Modbus connection to {self._host}:{self._port} failed"
-                )
-
     async def _try(self, label: str, call: Callable[[], Awaitable]) -> bool:
         """Run one write attempt. True if the device accepted it."""
         try:
@@ -138,12 +135,8 @@ class ModbusWriter:
     def _attempts(self, address: int, value: int) -> dict[str, Callable[[], Awaitable]]:
         """Build the candidate calls for one register write."""
         return {
-            STRATEGY_FC6: lambda: self._client.write_register(
-                address=address, value=value, device_id=self._unit_id
-            ),
-            STRATEGY_FC16: lambda: self._client.write_registers(
-                address=address, values=[value], device_id=self._unit_id
-            ),
+            STRATEGY_FC6: lambda: self._hub.write_register(address, value),
+            STRATEGY_FC16: lambda: self._hub.write_registers(address, [value]),
         }
 
     async def _write(self, address: int, value: int) -> None:
@@ -154,28 +147,25 @@ class ModbusWriter:
                 "control registers"
             )
 
-        async with self._lock:
-            await self._ensure_connected()
-            attempts = self._attempts(address, value)
+        attempts = self._attempts(address, value)
 
-            # Known strategy: use it directly.
-            if self._strategy in attempts:
-                if await self._try(self._strategy, attempts[self._strategy]):
-                    return
-                # A previously working strategy stopped working - re-probe
-                # once rather than failing immediately.
-                _LOGGER.info(
-                    "Write strategy %s stopped working, probing again",
-                    self._strategy,
-                )
-                self._strategy = None
+        # Known strategy: use it directly.
+        if self._strategy in attempts:
+            if await self._try(self._strategy, attempts[self._strategy]):
+                return
+            # A previously working strategy stopped working - re-probe once
+            # rather than failing immediately.
+            _LOGGER.info(
+                "Write strategy %s stopped working, probing again", self._strategy
+            )
+            self._strategy = None
 
-            for name, call in attempts.items():
-                if await self._try(name, call):
-                    if self._strategy != name:
-                        self._strategy = name
-                        _LOGGER.info("Using Modbus write strategy: %s", name)
-                    return
+        for name, call in attempts.items():
+            if await self._try(name, call):
+                if self._strategy != name:
+                    self._strategy = name
+                    _LOGGER.info("Using Modbus write strategy: %s", name)
+                return
 
         raise ModbusException(
             f"Write failed for register {address}={value} "
@@ -194,14 +184,10 @@ class ModbusWriter:
             return False
         first, last = min(values), max(values)
         block = [values.get(addr, 0) for addr in range(first, last + 1)]
-        async with self._lock:
-            await self._ensure_connected()
-            return await self._try(
-                f"{STRATEGY_FC16_BLOCK}({first}, {block})",
-                lambda: self._client.write_registers(
-                    address=first, values=block, device_id=self._unit_id
-                ),
-            )
+        return await self._try(
+            f"{STRATEGY_FC16_BLOCK}({first}, {block})",
+            lambda: self._hub.write_registers(first, block),
+        )
 
     # -- public operations ------------------------------------------------
 
@@ -263,16 +249,13 @@ class ModbusWriter:
         )
         return True
 
+    @property
+    def hub(self) -> ModbusHub:
+        return self._hub
+
     async def async_close(self) -> None:
-        async with self._lock:
-            self._client.close()
+        await self._hub.async_close()
 
     async def async_test(self) -> None:
         """Connection test - writes nothing, only checks TCP reachability."""
-        async with self._lock:
-            await self._client.connect()
-            if not self._client.connected:
-                raise ConnectionError(
-                    f"Modbus not reachable: {self._host}:{self._port}"
-                )
-            self._client.close()
+        await self._hub.async_test()

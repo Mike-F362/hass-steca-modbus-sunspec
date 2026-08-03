@@ -37,19 +37,23 @@ def make_writer(fc6_ok: bool = True, fc16_ok: bool = True, block_ok: bool = True
     `write_registers` serves both FC16 variants; a call with a single value
     is the "single" strategy, a longer list is the block write.
     """
-    w = ModbusWriter("192.0.2.10", 1502, 71)
-    client = MagicMock()
-    client.connected = True
-    client.connect = AsyncMock()
-    client.write_register = AsyncMock(return_value=_result(not fc6_ok))
+    hub = MagicMock()
 
-    async def write_registers(address, values, device_id):
+    async def write_register(address, value):
+        return _result(not fc6_ok)
+
+    async def write_registers(address, values):
         allowed = block_ok if len(values) > 1 else fc16_ok
         return _result(not allowed)
 
-    client.write_registers = AsyncMock(side_effect=write_registers)
-    w._client = client
-    return w, client
+    hub.write_register = AsyncMock(side_effect=write_register)
+    hub.write_registers = AsyncMock(side_effect=write_registers)
+    hub.async_close = AsyncMock()
+    hub.async_test = AsyncMock()
+
+    w = ModbusWriter("192.0.2.10", 1502, 71, hub=hub)
+    # Reader and writer share this hub in production - see modbus_hub.py.
+    return w, hub
 
 
 # ── Register addresses ───────────────────────────────────────────────────────
@@ -80,10 +84,10 @@ async def test_set_limit_schreibt_beide_register_in_richtiger_reihenfolge():
 
     calls = client.write_register.await_args_list
     assert len(calls) == 2
-    assert calls[0].kwargs["address"] == REG_WMAXLIMPCT
-    assert calls[0].kwargs["value"] == 70
-    assert calls[1].kwargs["address"] == REG_WMAXLIMPCT_ENA
-    assert calls[1].kwargs["value"] == 1
+    assert calls[0].args[0] == REG_WMAXLIMPCT
+    assert calls[0].args[1] == 70
+    assert calls[1].args[0] == REG_WMAXLIMPCT_ENA
+    assert calls[1].args[1] == 1
     assert w.strategy == STRATEGY_FC6
 
 
@@ -92,30 +96,31 @@ async def test_disable_setzt_100_prozent_und_ena_null():
     await w.disable()
 
     calls = client.write_register.await_args_list
-    assert calls[0].kwargs["value"] == 100
-    assert calls[1].kwargs["value"] == 0
+    assert calls[0].args[1] == 100
+    assert calls[1].args[1] == 0
 
 
 async def test_werte_werden_geklemmt():
     w, client = make_writer()
     await w.set_limit(150)
-    assert client.write_register.await_args_list[0].kwargs["value"] == 100
+    assert client.write_register.await_args_list[0].args[1] == 100
 
     client.write_register.reset_mock()
     await w.set_limit(-20)
-    assert client.write_register.await_args_list[0].kwargs["value"] == 0
+    assert client.write_register.await_args_list[0].args[1] == 0
 
 
 async def test_float_wird_gerundet():
     w, client = make_writer()
     await w.set_limit(84.6)
-    assert client.write_register.await_args_list[0].kwargs["value"] == 85
+    assert client.write_register.await_args_list[0].args[1] == 85
 
 
-async def test_unit_id_wird_uebergeben():
-    w, client = make_writer()
-    await w.set_limit(50)
-    assert client.write_register.await_args_list[0].kwargs["device_id"] == 71
+async def test_unit_id_liegt_am_hub():
+    """The unit id belongs to the shared connection, not to each call."""
+    w, _ = make_writer()
+    assert w._hub is not None
+    assert w._unit_id == 71
 
 
 # ── FC16 fallback (the case seen on this device) ────────────────────────────
@@ -126,10 +131,7 @@ async def test_fc16_wird_genutzt_wenn_fc6_abgelehnt_wird():
     await w.set_limit(97)
 
     assert w.strategy == STRATEGY_FC16
-    einzelwerte = [
-        c.kwargs["values"] if "values" in c.kwargs else c.args[1]
-        for c in client.write_registers.await_args_list
-    ]
+    einzelwerte = [c.args[1] for c in client.write_registers.await_args_list]
     assert [97] in einzelwerte
 
 
@@ -149,10 +151,7 @@ async def test_blockschreiben_wenn_einzelregister_scheitern():
     await w.set_limit(70)
 
     assert w.strategy == STRATEGY_FC16_BLOCK
-    laengen = [
-        len(c.kwargs.get("values", c.args[1] if len(c.args) > 1 else []))
-        for c in client.write_registers.await_args_list
-    ]
+    laengen = [len(c.args[1]) for c in client.write_registers.await_args_list]
     assert max(laengen) > 1  # an actual block was written
 
 
@@ -161,13 +160,12 @@ async def test_blockschreiben_deckt_setpoint_bis_enable_ab():
     await w.set_limit(70)
 
     block_calls = [
-        c for c in client.write_registers.await_args_list
-        if len(c.kwargs.get("values", [])) > 1
+        c for c in client.write_registers.await_args_list if len(c.args[1]) > 1
     ]
     assert block_calls
     call = block_calls[-1]
-    assert call.kwargs["address"] == REG_WMAXLIMPCT
-    werte = call.kwargs["values"]
+    assert call.args[0] == REG_WMAXLIMPCT
+    werte = call.args[1]
     assert len(werte) == REG_WMAXLIMPCT_ENA - REG_WMAXLIMPCT + 1
     assert werte[0] == 70    # setpoint
     assert werte[-1] == 1    # enable
@@ -209,8 +207,8 @@ async def test_probe_meldet_erfolg_und_veraendert_nichts():
     assert await w.async_probe() is True
 
     calls = client.write_register.await_args_list
-    assert calls[0].kwargs["value"] == 100   # unrestricted
-    assert calls[1].kwargs["value"] == 0     # limitation off
+    assert calls[0].args[1] == 100   # unrestricted
+    assert calls[1].args[1] == 0     # limitation off
 
 
 async def test_probe_meldet_misserfolg_ohne_zu_werfen():

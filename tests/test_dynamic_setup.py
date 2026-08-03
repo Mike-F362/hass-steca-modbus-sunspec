@@ -423,18 +423,24 @@ def patched_modbus(monkeypatch):
     import custom_components.steca_modbus as pkg
 
     def install(*, tcp_ok=True, models=None, discover_raises=None):
+        # Reader and writer share one connection, so the hub is patched too
+        # and cleanup is asserted on it rather than on the writer.
+        hub = AsyncMock()
         writer = AsyncMock()
+        writer.hub = hub
         if not tcp_ok:
             writer.async_test = AsyncMock(side_effect=ConnectionError("no route"))
         reader = AsyncMock()
+        reader.hub = hub
         reader.models = models or {}
         if discover_raises is not None:
             reader.async_discover = AsyncMock(side_effect=discover_raises)
         else:
             reader.async_discover = AsyncMock(return_value=models or {})
+        monkeypatch.setattr(pkg, "ModbusHub", lambda **kw: hub)
         monkeypatch.setattr(pkg, "ModbusWriter", lambda **kw: writer)
         monkeypatch.setattr(pkg, "SunSpecReader", lambda **kw: reader)
-        return writer, reader
+        return writer, reader, hub
 
     return install
 
@@ -442,17 +448,18 @@ def patched_modbus(monkeypatch):
 async def test_modbus_unerreichbar_ergibt_keinen_schreibpfad(patched_modbus):
     from custom_components.steca_modbus import _async_setup_modbus
 
-    writer, _reader = patched_modbus(tcp_ok=False)
+    _writer, _reader, hub = patched_modbus(tcp_ok=False)
     sunspec, control = await _async_setup_modbus(object(), MODBUS_CONFIG, 10)
     assert sunspec is None and control is None
-    writer.async_close.assert_awaited()
+    # The shared connection is what has to be released
+    hub.async_close.assert_awaited()
 
 
 async def test_modbus_erreichbar_ohne_sunspec_behaelt_die_regelung(patched_modbus):
     """Die Schreibregister 40217/40221 brauchen die Modellkette nicht."""
     from custom_components.steca_modbus import _async_setup_modbus
 
-    _writer, reader = patched_modbus(models={})
+    _writer, reader, _hub = patched_modbus(models={})
     sunspec, control = await _async_setup_modbus(object(), MODBUS_CONFIG, 10)
     assert sunspec is None
     assert control is not None
@@ -462,7 +469,7 @@ async def test_modbus_erreichbar_ohne_sunspec_behaelt_die_regelung(patched_modbu
 async def test_gescheiterter_registerscan_behaelt_die_regelung(patched_modbus):
     from custom_components.steca_modbus import _async_setup_modbus
 
-    _writer, _reader = patched_modbus(discover_raises=ConnectionError("timeout"))
+    _writer, _reader, _hub = patched_modbus(discover_raises=ConnectionError("timeout"))
     sunspec, control = await _async_setup_modbus(object(), MODBUS_CONFIG, 10)
     assert sunspec is None
     assert control is not None

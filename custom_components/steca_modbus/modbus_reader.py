@@ -27,8 +27,7 @@ import struct
 from dataclasses import dataclass
 from typing import Any
 
-from pymodbus.client import AsyncModbusTcpClient
-from pymodbus.exceptions import ModbusException
+from .modbus_hub import ModbusHub
 
 from .sunspec_models import SKIP_MODELS, SUNSPEC_MODELS, SunSpecModel, SunSpecPoint
 
@@ -151,31 +150,34 @@ def _decode_points(
 class SunSpecReader:
     """Async Modbus-TCP-Reader für die SunSpec-Modellkette (Lesen only)."""
 
-    def __init__(self, host: str, port: int, unit_id: int, base_register: int = 40000) -> None:
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        unit_id: int,
+        base_register: int = 40000,
+        hub: ModbusHub | None = None,
+    ) -> None:
         self._host = host
         self._port = port
         self._unit_id = unit_id
         self._base_register = base_register
-        self._client = AsyncModbusTcpClient(host, port=port)
-        self._lock = asyncio.Lock()
+        # One connection is shared with the writer. Opening a second session
+        # to the same inverter made every write fail with ILLEGAL DATA
+        # ADDRESS while reads on the first session kept working - see
+        # modbus_hub.py for the full story.
+        self._hub = hub or ModbusHub(host, port, unit_id)
         self.models: dict[int, ModelLocation] = {}
 
-    async def _ensure_connected(self) -> None:
-        if not self._client.connected:
-            await self._client.connect()
-            if not self._client.connected:
-                raise ConnectionError(f"Modbus-Verbindung zu {self._host}:{self._port} fehlgeschlagen")
+    @property
+    def hub(self) -> ModbusHub:
+        return self._hub
 
     async def _read_block(self, address: int, count: int) -> list[int] | None:
-        await self._ensure_connected()
-        try:
-            res = await self._client.read_holding_registers(address=address, count=count, device_id=self._unit_id)
-        except (ModbusException, ConnectionError) as err:
-            _LOGGER.debug("Modbus-Blockfehler bei %s (count=%s): %s", address, count, err)
+        result = await self._hub.read_holding_registers(address, count)
+        if result is None:
             return None
-        if res.isError() or not res.registers:
-            return None
-        return list(res.registers)
+        return list(result.registers)
 
     async def _read_individually(self, start: int, length: int) -> list[int | None]:
         values: list[int | None] = []
@@ -188,37 +190,35 @@ class SunSpecReader:
     async def async_discover(self) -> dict[int, ModelLocation]:
         """Läuft die SunSpec-Modellkette ab und merkt sich Adresse/Länge
         aller unterstützten Modelle (Modell 123 wird übersprungen)."""
-        async with self._lock:
-            await self._ensure_connected()
-
-            current = self._base_register
+        # No lock here: the hub serialises every request already.
+        current = self._base_register
+        header = await self._read_block(current, 2)
+        if header is None:
+            current = self._base_register + 1
             header = await self._read_block(current, 2)
-            if header is None:
-                current = self._base_register + 1
-                header = await self._read_block(current, 2)
-            if header is None:
-                raise ConnectionError("SunSpec-Basis-Identifikator nicht lesbar")
+        if header is None:
+            raise ConnectionError("SunSpec-Basis-Identifikator nicht lesbar")
 
-            current += 2
-            models: dict[int, ModelLocation] = {}
-            while True:
-                hdr = await self._read_block(current, 2)
-                if hdr is None:
-                    break
-                model_id, model_length = hdr[0], hdr[1]
-                if model_id in (0, 0xFFFF) or model_length == 0:
-                    break
-                if model_id in SUNSPEC_MODELS and model_id not in SKIP_MODELS:
-                    models[model_id] = ModelLocation(model_id, current + 2, model_length)
-                    _LOGGER.debug(
-                        "SunSpec-Modell %s gefunden bei Register %s (Länge %s)",
-                        model_id, current, model_length,
-                    )
-                current += model_length + 2
-                await asyncio.sleep(0.05)
+        current += 2
+        models: dict[int, ModelLocation] = {}
+        while True:
+            hdr = await self._read_block(current, 2)
+            if hdr is None:
+                break
+            model_id, model_length = hdr[0], hdr[1]
+            if model_id in (0, 0xFFFF) or model_length == 0:
+                break
+            if model_id in SUNSPEC_MODELS and model_id not in SKIP_MODELS:
+                models[model_id] = ModelLocation(model_id, current + 2, model_length)
+                _LOGGER.debug(
+                    "SunSpec-Modell %s gefunden bei Register %s (Länge %s)",
+                    model_id, current, model_length,
+                )
+            current += model_length + 2
+            await asyncio.sleep(0.05)
 
-            self.models = models
-            return models
+        self.models = models
+        return models
 
     async def async_read_model(self, model_id: int) -> dict[str, Any] | None:
         """Liest und dekodiert ein einzelnes, zuvor entdecktes Modell."""
@@ -227,11 +227,12 @@ class SunSpecReader:
         if loc is None or model is None:
             return None
 
-        async with self._lock:
-            length = min(loc.length, _MAX_READ_COUNT)
-            registers: list[int | None] | None = await self._read_block(loc.start_register, length)
-            if registers is None or len(registers) < model.fixed_length:
-                registers = await self._read_individually(loc.start_register, loc.length)
+        length = min(loc.length, _MAX_READ_COUNT)
+        registers: list[int | None] | None = await self._read_block(
+            loc.start_register, length
+        )
+        if registers is None or len(registers) < model.fixed_length:
+            registers = await self._read_individually(loc.start_register, loc.length)
 
         if registers is None:
             return None
@@ -274,5 +275,4 @@ class SunSpecReader:
         return result
 
     async def async_close(self) -> None:
-        async with self._lock:
-            self._client.close()
+        await self._hub.async_close()

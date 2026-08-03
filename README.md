@@ -6,6 +6,95 @@ tatsächliche **Netzeinspeisung** nicht über eine konfigurierbare Schwelle
 (Standard 70 %) deiner installierten Anlagenleistung steigt – geregelt
 anhand deines vorhandenen Netz-Sensors in Home Assistant.
 
+## v1.8.1 – Schreibpfad der Abregelung: Diagnose statt Dauerfehler
+
+### Der Befund
+
+Die Regelung schrieb im Betrieb dauerhaft Fehler ins Log:
+
+```
+Register 40217=97 → ExceptionResponse(dev_id=71, function_code=134, exception_code=2)
+```
+
+`function_code 134` = `0x86` = Fehlerantwort auf **FC6** (Write Single Register),
+`exception_code 2` = **ILLEGAL DATA ADDRESS**.
+
+Dazu passt ein Befund aus dem ursprünglichen Registerscan: **genau die drei
+Sollwert-Register** von SunSpec-Modell 123 sind nicht lesbar
+(`exception 4` = SERVER DEVICE FAILURE), während alle Nachbarregister
+desselben Modells sauber lesen:
+
+| Register | Feld | Lesen | Schreiben |
+|---|---|---|---|
+| 40216 | `Conn` | 1 | – |
+| **40217** | **`WMaxLimPct`** | **exception 4** | **exception 2** |
+| 40221 | `WMaxLim_Ena` | 1 | – |
+| 40222 | `OutPFSet` | exception 4 | – |
+| 40227 | `VArWMaxPct` | exception 4 | – |
+
+Unterschiedliche Fehlercodes für Lesen und Schreiben auf derselben Adresse
+sprechen dafür, dass die Adresse bekannt, aber **auf diesem Weg** nicht
+beschreibbar ist. Die plausibelsten Ursachen, in dieser Reihenfolge:
+
+1. Das Gerät verlangt **FC16** (Write Multiple Registers) statt FC6.
+2. Das Gerät verlangt, dass die **ganze Control-Gruppe atomar** geschrieben
+   wird (Sollwert + Fenster + Rückfall + Rampe + Enable in einer Transaktion).
+3. Modell 123 ist auf dieser Firmware ein reiner **Kompatibilitäts-Stub**.
+
+### Was diese Version ändert
+
+**Der Writer rät nicht mehr.** `modbus_writer.py` probiert der Reihe nach
+FC6 → FC16 → atomares FC16-Blockschreiben, merkt sich die erste akzeptierte
+Strategie und nutzt fortan nur noch diese. Erst wenn alle scheitern, gilt der
+Schreibpfad als nicht unterstützt (`WriteNotSupported`).
+
+**Kein Log-Spam mehr.** Bisher wurde jeder Regelzyklus (~12 s) erneut
+versucht und ein vollständiger Traceback geschrieben. Jetzt:
+
+- exponentieller Backoff von 30 s bis 15 min zwischen Fehlversuchen,
+- vollständiger Traceback genau einmal, danach kompakte Warnungen,
+- bei `WriteNotSupported` wird die Abregelung dauerhaft stillgelegt statt
+  endlos zu retryen.
+
+**Ehrlicher Status.** Der Sensor „Regelungs-Status" behauptete „100 % → 97 %",
+obwohl nichts geschrieben wurde. Er zeigt jetzt den Fehler, die Anzahl
+aufeinanderfolgender Fehlversuche und die Zeit bis zum nächsten Versuch. Neue
+Attribute: `schreibfehler_in_folge`, `schreiben_moeglich`, `schreibstrategie`.
+`aktuelles_wr_limit_pct` ist und bleibt der zuletzt **erfolgreich
+geschriebene** Wert — das Register ist nicht lesbar.
+
+### Was du tun musst: den echten Schreibpfad ermitteln
+
+Welche der drei Ursachen zutrifft, lässt sich nur am Gerät klären. Dafür gibt
+es `test_scripts/probe_write.py`:
+
+```bash
+pip install pymodbus
+python test_scripts/probe_write.py --host 192.0.2.10           # nur lesen
+python test_scripts/probe_write.py --host 192.0.2.10 --write   # probieren
+```
+
+Das Skript sucht Modell 123, zeigt den Ist-Zustand und probiert dann
+FC6, FC16, Blockschreiben und die Reihenfolge „erst Enable, dann Sollwert"
+durch. Geschrieben wird standardmäßig **100 % bei ausgeschalteter
+Begrenzung** — ein erfolgreicher Test drosselt die Anlage also nicht.
+
+Am Ende steht eine Zeile wie `Accepted write strategies: fc16_single`.
+Schick mir die, dann kann die Integration fest darauf gesetzt werden.
+
+### Falls gar nichts geht
+
+Dann ist Modell 123 ein Stub und Abregelung über SunSpec ist auf diesem Gerät
+nicht möglich. Die verbleibenden Wege, beide **nicht** über SunSpec:
+
+- **Web-API mit Installateursrechten.** Laut deinen Diagnosedaten läuft die
+  API-Sitzung als `role='USER'`; damit sind `Inverter:ActivePowerLimitation`
+  und alle `ActivePower:ExtCtrl:*` **readonly**. Mit Master-Key und Service-Code
+  werden sie üblicherweise schreibbar. Achtung: Installateurzugang kann
+  Gewährleistungsfolgen haben.
+- **RSE-Digitaleingänge** (Rundsteuerempfänger) am Wechselrichter — der
+  klassische, zertifizierte Weg für Netzbetreibervorgaben.
+
 ## v1.7.0 – Vollständiger Sensorumfang, Modbus-Vorrang, getrennte Intervalle
 
 ### Alle Prozessdaten der Kostal-Integration verfügbar
@@ -253,7 +342,7 @@ tatsächlich meldet – fehlt ein Modell, gibt es dafür auch keine
 Das inhaltsgleiche Float-Modell 113 wird bewusst **nicht** zusätzlich als
 Sensoren angelegt (sonst gäbe es jeden Messwert doppelt). Modell 123
 (Immediate Controls) bleibt ausgespart – das ist der bestehende, empirisch
-bestätigte Schreibpfad (`modbus_writer.py`, Register 40217/40221) und am
+Schreibpfad (`modbus_writer.py`, Register 40217/40221 — siehe v1.8.1) und am
 Gerät ohnehin nicht zuverlässig lesbar.
 
 Scheitert der Registerscan komplett (Gerät kurz nicht erreichbar), fehlen

@@ -6,6 +6,45 @@ tatsächliche **Netzeinspeisung** nicht über eine konfigurierbare Schwelle
 (Standard 70 %) deiner installierten Anlagenleistung steigt – geregelt
 anhand deines vorhandenen Netz-Sensors in Home Assistant.
 
+## v1.8.2 – Eine gemeinsame Modbus-Verbindung (behebt die Schreibfehler)
+
+Deine funktionierende Automation war der entscheidende Hinweis:
+
+```yaml
+action: modbus.write_register
+data: {hub: steca_1502, slave: 71, address: 40217, value: "{{ ziel_pct }}"}
+```
+
+Gleiche Adresse, gleicher Slave, gleiches FC6 — und es geht. Damit war klar:
+weder Register noch Funktionscode noch Unit-ID sind das Problem.
+
+Der Vergleich mit `homeassistant/components/modbus/modbus.py` zeigt, dass HA
+denselben Request absetzt (`write_register(address, value=…, device_id=…)`,
+Standard-SOCKET-Framer). Der Unterschied lag in der **Verbindung**: Diese
+Integration öffnete **zwei** Modbus-Sessions — eine im `SunSpecReader`, eine
+im `ModbusWriter` — plus deine YAML-Hub als dritte. HAs Hub hält bewusst
+**einen** Client hinter **einem** Lock und serialisiert alles.
+
+Die SCB des Wechselrichters verträgt das offenbar nicht: Die Lesevorgänge auf
+der ersten Verbindung liefen weiter, die Schreibvorgänge auf der zweiten
+wurden mit ILLEGAL DATA ADDRESS abgewiesen. Das erklärt auch, warum genau die
+Sollwert-Register betroffen schienen — sie sind die einzigen, auf die
+überhaupt geschrieben wurde.
+
+**Behebung:** Neues `modbus_hub.py` nach dem Vorbild von HAs `ModbusHub` —
+ein Client, ein Lock, alle Anfragen serialisiert, dazu HAs
+Verbindungsparameter (`timeout=5`, `retries=3`) statt der pymodbus-Defaults.
+`SunSpecReader` und `ModbusWriter` teilen sich diese eine Verbindung.
+
+Der FC16-Fallback und die Strategie-Erkennung aus v1.8.1 bleiben als
+Absicherung erhalten, sollten jetzt aber gar nicht mehr greifen — beim ersten
+Schreibversuch dürfte FC6 direkt durchgehen.
+
+> **Hinweis zu deiner YAML-Hub:** Wenn die Integration die Abregelung
+> übernimmt, solltest du die Automation abschalten. Sonst schreiben zwei
+> Regler gegeneinander auf dasselbe Register, und die zusätzliche Session ist
+> genau das, was hier den Ärger gemacht hat.
+
 ## v1.8.1 – Schreibpfad der Abregelung: Diagnose statt Dauerfehler
 
 ### Der Befund

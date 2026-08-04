@@ -415,26 +415,64 @@ class ApiSensor(_StecaSensorBase):
 # ── Regulation and diagnostic sensors ───────────────────────────────────────
 
 class ModbusSetpointSensor(_StecaSensorBase):
-    """Inverter limit - held in memory, register 40217 always reads back 0."""
+    """Active inverter limit in percent.
+
+    Register 40217 (WMaxLimPct) is write-only on this device - reading it
+    answers with SERVER DEVICE FAILURE - so the value cannot come from
+    Modbus. The web API does report the limit the inverter actually applies
+    as `LimitEvuRel`, which is the authoritative number and also catches a
+    limit set by something other than this integration.
+
+    Falls back to the last value we wrote when the web API is not configured
+    or has not delivered yet.
+    """
 
     _attr_name = "WR-Limit (Modbus gesetzt)"
     _attr_native_unit_of_measurement = "%"
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_icon = "mdi:transmission-tower-export"
 
+    # Web API process datum carrying the applied relative feed-in limit.
+    API_KEY = "LimitEvuRel"
+
     def __init__(self, runtime, entry: ConfigEntry, enabled: bool = True) -> None:
         super().__init__(runtime, entry, _primary_coordinator(runtime))
         self._attr_unique_id = f"{entry.entry_id}_modbus_setpoint"
         self._attr_entity_registry_enabled_default = enabled
 
-    def _raw_state(self) -> float | None:
+    @property
+    def _api_value(self) -> float | None:
+        data = (self._api_coordinator.data or {}) if self._api_coordinator else {}
+        value = data.get(self.API_KEY)
+        if value is None:
+            value = data.get(f"devices:local/{self.API_KEY}")
+        try:
+            return round(float(value), 1) if value is not None else None
+        except (TypeError, ValueError):
+            return None
+
+    @property
+    def _written_value(self) -> float | None:
         if self._control is None:
             return None
         return round(self._control.current_setpoint_pct, 1)
 
+    def _raw_state(self) -> float | None:
+        value = self._api_value
+        return value if value is not None else self._written_value
+
     @property
-    def extra_state_attributes(self) -> dict[str, str]:
-        return {"quelle": "Modbus TCP (intern, Register 40217 write-only)"}
+    def extra_state_attributes(self) -> dict[str, Any]:
+        api_value = self._api_value
+        return {
+            "quelle": (
+                f"Web-API ({self.API_KEY})"
+                if api_value is not None
+                else "zuletzt geschriebener Wert (Register 40217 ist write-only)"
+            ),
+            "wert_web_api": api_value,
+            "zuletzt_geschrieben": self._written_value,
+        }
 
 
 class TargetExportSensor(_StecaSensorBase):

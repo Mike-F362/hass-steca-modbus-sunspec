@@ -249,3 +249,56 @@ async def test_probe_meldet_unlesbare_steuerregister():
     w, hub, _ = make_writer()
     hub.read_holding_registers = AsyncMock(return_value=None)
     assert await w.async_probe() is False
+
+
+# ── Setpoint readback comes from the web API ────────────────────────────────
+
+async def test_setpoint_sensor_bevorzugt_den_api_wert():
+    """WMaxLimPct is write-only, so LimitEvuRel is the authoritative value."""
+    from types import SimpleNamespace
+
+    from custom_components.steca_modbus.sensor import ModbusSetpointSensor
+
+    class Entry:
+        entry_id = "abc"
+        title = "Steca"
+        data = {"host": "192.0.2.10"}
+
+    control = SimpleNamespace(current_setpoint_pct=68.0)
+    api_coordinator = SimpleNamespace(
+        data={"LimitEvuRel": 70.0},
+        api=SimpleNamespace(device_info={}),
+    )
+    runtime = SimpleNamespace(
+        coordinator=api_coordinator,
+        sunspec_coordinator=None,
+        control=control,
+        controller=None,
+    )
+
+    sensor = ModbusSetpointSensor(runtime, Entry())
+    assert sensor._raw_state() == 70.0
+    assert "Web-API" in sensor.extra_state_attributes["quelle"]
+    assert sensor.extra_state_attributes["zuletzt_geschrieben"] == 68.0
+
+
+async def test_setpoint_sensor_faellt_auf_den_geschriebenen_wert_zurueck():
+    from types import SimpleNamespace
+
+    from custom_components.steca_modbus.sensor import ModbusSetpointSensor
+
+    class Entry:
+        entry_id = "abc"
+        title = "Steca"
+        data = {"host": "192.0.2.10"}
+
+    runtime = SimpleNamespace(
+        coordinator=SimpleNamespace(data={}, api=SimpleNamespace(device_info={})),
+        sunspec_coordinator=None,
+        control=SimpleNamespace(current_setpoint_pct=68.0),
+        controller=None,
+    )
+
+    sensor = ModbusSetpointSensor(runtime, Entry())
+    assert sensor._raw_state() == 68.0
+    assert "zuletzt geschrieben" in sensor.extra_state_attributes["quelle"]

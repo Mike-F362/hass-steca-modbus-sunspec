@@ -11,7 +11,6 @@ import pytest
 MODULE_NAMES = [
     "const",
     "device",
-    "debug_hook",
     "kostal_api",
     "modbus_writer",
     "modbus_reader",

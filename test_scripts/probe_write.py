@@ -52,6 +52,7 @@ from __future__ import annotations
 import argparse
 import sys
 import time
+from typing import Any
 
 try:
     from pymodbus.client import ModbusTcpClient
@@ -169,10 +170,66 @@ def probe(client, unit_id: int, data_start: int, value: int, current: dict) -> l
     ):
         works.append("fc6_single")
 
+    # probe_fc16(addr_pct, current, value, works)
+
+    probe_ena_first(client, unit_id, addr_ena, addr_pct, value, works)
+    probe_ena_first(client, unit_id, addr_ena, addr_pct, 100, works, 0)
+
+    probe_setp_first(client, unit_id, addr_ena, addr_pct, value, works)
+    probe_setp_first(client, unit_id, addr_ena, addr_pct, 100, works, 0)
+
+    return works
+
+
+def probe_ena_first(client, unit_id: int, addr_ena: int, addr_pct: int, value: int, works: list[str], ena= 1):
+    # 4. Enable first, then the setpoint. Some firmwares only accept the
+    #    setpoint while the limitation is already switched on.
+    log("  -- enable-first sequence --")
+    enabled = attempt(
+        f"FC6  write_register({addr_ena}, {ena})  [enable]",
+        lambda: client.write_register(address=addr_ena, value=ena, device_id=unit_id),
+    )
+    if not enabled:
+        enabled = attempt(
+            f"FC16 write_registers({addr_ena}, [1])  [enable]",
+            lambda: client.write_registers(address=addr_ena, values=[ena], device_id=unit_id),
+        )
+    if enabled:
+        works.append("enable_writable")
+        if attempt(
+                f"FC6  write_register({addr_pct}, {value})  [after enable]",
+                lambda: client.write_register(address=addr_pct, value=value, device_id=unit_id),
+        ):
+            works.append("fc6_single_after_enable")
+        elif attempt(
+                f"FC16 write_registers({addr_pct}, [{value}])  [after enable]",
+                lambda: client.write_registers(address=addr_pct, values=[value], device_id=unit_id),
+        ):
+            works.append("fc16_single_after_enable")
+
+def probe_setp_first(client, unit_id: int, addr_ena: int, addr_pct: int, value: int, works: list[str], ena=1):
+    # 4. Setpoint first, then the enable.
+    log("  -- setpoint-first sequence --")
+    setpoint_done = attempt(
+            f"FC6  write_register({addr_pct}, {value})  [after enable]",
+            lambda: client.write_register(address=addr_pct, value=value, device_id=unit_id),
+    )
+    if setpoint_done:
+        works.append("fc6_single_before_enable")
+
+        enabled = attempt(
+            f"FC6  write_register({addr_ena}, {ena})  [enable]",
+            lambda: client.write_register(address=addr_ena, value=ena, device_id=unit_id),
+        )
+        if enabled:
+            works.append("enable_writable after setpoint")
+
+
+def probe_fc16(addr_pct: int, current: dict[Any, Any], value: int, works: list[str]):
     # 2. FC16 with a single register. Same address, different function code.
     if attempt(
-        f"FC16 write_registers({addr_pct}, [{value}])",
-        lambda: client.write_registers(address=addr_pct, values=[value], device_id=unit_id),
+            f"FC16 write_registers({addr_pct}, [{value}])",
+            lambda: client.write_registers(address=addr_pct, values=[value], device_id=unit_id),
     ):
         works.append("fc16_single")
 
@@ -186,37 +243,10 @@ def probe(client, unit_id: int, data_start: int, value: int, current: dict) -> l
         else:
             block.append(current.get(name) or 0)
     if attempt(
-        f"FC16 write_registers({addr_pct}, {block})  [whole control group]",
-        lambda: client.write_registers(address=addr_pct, values=block, device_id=unit_id),
+            f"FC16 write_registers({addr_pct}, {block})  [whole control group]",
+            lambda: client.write_registers(address=addr_pct, values=block, device_id=unit_id),
     ):
         works.append("fc16_block")
-
-    # 4. Enable first, then the setpoint. Some firmwares only accept the
-    #    setpoint while the limitation is already switched on.
-    log("  -- enable-first sequence --")
-    enabled = attempt(
-        f"FC6  write_register({addr_ena}, 1)  [enable]",
-        lambda: client.write_register(address=addr_ena, value=1, device_id=unit_id),
-    )
-    if not enabled:
-        enabled = attempt(
-            f"FC16 write_registers({addr_ena}, [1])  [enable]",
-            lambda: client.write_registers(address=addr_ena, values=[1], device_id=unit_id),
-        )
-    if enabled:
-        works.append("enable_writable")
-        if attempt(
-            f"FC6  write_register({addr_pct}, {value})  [after enable]",
-            lambda: client.write_register(address=addr_pct, value=value, device_id=unit_id),
-        ):
-            works.append("fc6_single_after_enable")
-        elif attempt(
-            f"FC16 write_registers({addr_pct}, [{value}])  [after enable]",
-            lambda: client.write_registers(address=addr_pct, values=[value], device_id=unit_id),
-        ):
-            works.append("fc16_single_after_enable")
-
-    return works
 
 
 def main() -> int:

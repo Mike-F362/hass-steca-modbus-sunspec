@@ -6,6 +6,65 @@ tatsächliche **Netzeinspeisung** nicht über eine konfigurierbare Schwelle
 (Standard 70 %) deiner installierten Anlagenleistung steigt – geregelt
 anhand deines vorhandenen Netz-Sensors in Home Assistant.
 
+## v1.9.0 – Der Schreibpfad, endlich am Gerät verifiziert
+
+`test_scripts/probe_write.py` hat die Frage beantwortet. Ergebnis am Gerät:
+
+```
+40217  WMaxLimPct     lesen  -> exception 4 (SERVER DEVICE FAILURE)
+40221  WMaxLim_Ena    lesen  -> 0                            (lesbar)
+
+FC6  write(40217, 1)                    -> exception 2 (ILLEGAL DATA ADDRESS)
+FC6  write(40221, 1)   [enable]         -> OK
+FC6  write(40217, 1)   [nach enable]    -> OK
+FC6  write(40221, 0)   [disable]        -> OK
+FC6  write(40217, 100) [Ena == 0]       -> exception 2
+FC16 write(40217, [100])                -> exception 2
+```
+
+Daraus vier belastbare Regeln — keine Vermutungen mehr:
+
+1. **`WMaxLimPct` ist reines Schreibregister.** Lesen schlägt immer fehl.
+   Der angezeigte Sollwert kommt deshalb aus der Web-API (`LimitEvuRel`),
+   ersatzweise aus dem zuletzt geschriebenen Wert.
+2. **Erst `Ena`, dann Prozent.** Solange `WMaxLim_Ena` 0 ist, weist das Gerät
+   jeden Schreibzugriff auf `WMaxLimPct` mit ILLEGAL DATA ADDRESS ab. Genau
+   das war der Fehler: die Integration schrieb bisher **erst** den Sollwert
+   und **dann** das Enable-Flag — also immer in der falschen Reihenfolge.
+3. **FC16 geht hier nicht.** Write Multiple Registers wird auf diesen
+   Adressen grundsätzlich abgewiesen. Der ganze Strategie-Apparat aus v1.8.1
+   ist wieder raus, es bleibt FC6.
+4. **Abschalten braucht Sorgfalt.** Erst 100 % schreiben (nur gültig, solange
+   noch aktiviert), dann das Flag löschen. Ist bereits deaktiviert, würde der
+   100-%-Schreibzugriff eine Exception werfen — deshalb wird vorher das
+   Enable-Register gelesen, das ja lesbar ist.
+
+Damit sind auch meine beiden Fehldiagnosen vom Tisch: weder war Modell 123
+ein Stub, noch lag es an zwei Verbindungen. Es war schlicht die Reihenfolge.
+Die gemeinsame Verbindung aus v1.8.2 bleibt trotzdem — sie ist richtig, nur
+war sie nicht die Ursache.
+
+### Debugging: PyCharm 2026 nutzt jetzt debugpy
+
+PyCharm 2026.1 hat eine neue Debug-Engine auf Basis von **debugpy** bekommen
+(*Settings | Python | Debugger | Debugger mode*) samt neuer
+Run-Konfiguration **„Attach to DAP"**. Der Umweg über `pydevd-pycharm` mit
+seiner Build-Nummern-Pinnerei entfällt damit — alles dazu ist wieder aus dem
+Integrationscode entfernt.
+
+Setup: `docker-compose.yml` startet HA unter `debugpy` auf Port 5678 (jetzt
+veröffentlicht), das Dockerfile installiert nur noch `debugpy`. In PyCharm
+Debugger-Mode auf debugpy stellen, „Attach to DAP" auf `localhost:5678`, und
+die Pfade mappen:
+
+```
+<Projekt>/custom_components/steca_modbus_integration/custom_components
+    ->  /config/custom_components
+```
+
+Für das Debuggen des Starts selbst `--wait-for-client` hinter
+`--listen 0.0.0.0:5678` ergänzen.
+
 ## v1.8.2 – Eine gemeinsame Modbus-Verbindung (behebt die Schreibfehler)
 
 Deine funktionierende Automation war der entscheidende Hinweis:

@@ -173,10 +173,13 @@ def probe(client, unit_id: int, data_start: int, value: int, current: dict) -> l
     # probe_fc16(addr_pct, current, value, works)
 
     probe_ena_first(client, unit_id, addr_ena, addr_pct, value, works)
+    current = dump_block(client, unit_id, data_start)
+    probe_ena_first(client, unit_id, addr_ena, addr_pct, 100, works, 1)
     probe_ena_first(client, unit_id, addr_ena, addr_pct, 100, works, 0)
+    current = dump_block(client, unit_id, data_start)
 
-    probe_setp_first(client, unit_id, addr_ena, addr_pct, value, works)
-    probe_setp_first(client, unit_id, addr_ena, addr_pct, 100, works, 0)
+    # probe_setp_first(client, unit_id, addr_ena, addr_pct, value, works)
+    # probe_setp_first(client, unit_id, addr_ena, addr_pct, 100, works, 0)
 
     return works
 

@@ -33,8 +33,10 @@ Deshalb sind Kandidaten, Discovery und Datenabruf hier durchgängig
 ":", weil sowohl Modulnamen als auch IDs selbst Doppelpunkte enthalten
 (z. B. `devices:local:ac` bzw. `Inverter:State`).
 """
+
 from __future__ import annotations
 
+import contextlib
 import logging
 from typing import Any
 
@@ -84,7 +86,10 @@ NOMINAL_POWER_CANDIDATES = [
 
 
 def qualify(module_id: str, data_id: str) -> str:
-    """Baut eine modul-qualifizierte ID: ("devices:local:ac", "P") -> "devices:local:ac/P"."""
+    """Build a module-qualified id.
+
+    ("devices:local:ac", "P") -> "devices:local:ac/P"
+    """
     return f"{module_id}{QUALIFIER_SEP}{data_id}"
 
 
@@ -94,6 +99,16 @@ def split_qualified(value: str) -> tuple[str | None, str]:
         module_id, _, data_id = value.rpartition(QUALIFIER_SEP)
         return module_id or None, data_id
     return None, value
+
+
+def _by_module(qualified: set[str]) -> dict[str, list[str]]:
+    """Turn a set of "module/id" strings back into {module: [ids]}."""
+    out: dict[str, list[str]] = {}
+    for entry in qualified:
+        module_id, data_id = split_qualified(entry)
+        if module_id:
+            out.setdefault(module_id, []).append(data_id)
+    return {k: sorted(v) for k, v in out.items()}
 
 
 def _als_zahl(pd: Any) -> float | None:
@@ -115,7 +130,11 @@ def _als_zahl(pd: Any) -> float | None:
 
 class KostalApiReader:
     def __init__(
-        self, host: str, password: str, ac_power_id_override: str | None = None
+        self,
+        host: str,
+        password: str,
+        ac_power_id_override: str | None = None,
+        known_ids: list[str] | None = None,
     ) -> None:
         self._host = host
         self._password = password
@@ -132,9 +151,17 @@ class KostalApiReader:
         self.available_ids: list[str] = []
         # Rohform: {modul: [ids]}
         self.available_by_module: dict[str, list[str]] = {}
-        # Sensordefinitionen, die dieses Gerät tatsächlich bedienen kann.
-        # Wird von sensor.py genutzt, um nur passende Entities anzulegen.
+        # Sensor definitions this device can actually serve; sensor.py uses
+        # them to create only matching entities.
         self.sensor_defs: list[ApiSensorDef] = []
+        # Qualified ids seen in EARLIER discovery runs, restored from the
+        # config entry. The device does not always advertise every process
+        # datum: scb:event/ErrMc for instance only shows up once an error has
+        # occurred. Filtering purely on the current run would drop the entity
+        # and _prune_stale_entities would then delete it from the registry -
+        # so a value that appears occasionally could never keep an entity.
+        # Discovery results are therefore cumulative.
+        self.known_ids: set[str] = set(known_ids or [])
 
     # ── Verbindung ────────────────────────────────────────────────────────
 
@@ -145,7 +172,7 @@ class KostalApiReader:
             self._client = ApiClient(self._session, self._host)
         try:
             await self._client.get_me()
-        except Exception:  # noqa: BLE001
+        except Exception:
             await self._client.login(self._password)
         return self._client
 
@@ -160,8 +187,8 @@ class KostalApiReader:
                 "sw_version": getattr(version, "sw_version", ""),
                 "api_version": getattr(version, "api_version", ""),
             }
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.warning("Geräteinfo nicht lesbar: %s", err)
+        except Exception as err:
+            _LOGGER.warning("Device info not readable: %s", err)
 
         await self._discover_ac_power_id(client)
         await self._discover_nominal_power(client)
@@ -181,7 +208,7 @@ class KostalApiReader:
             # get_process_data() nimmt KEIN Modul-Argument – es liefert ein
             # Mapping[modul_id, Iterable[prozessdaten_id]] über ALLE Module.
             all_data = await client.get_process_data()
-        except Exception as err:  # noqa: BLE001
+        except Exception as err:
             _LOGGER.warning("ID-Discovery fehlgeschlagen: %s", err)
             return
 
@@ -196,16 +223,26 @@ class KostalApiReader:
             for data_id in ids
         )
 
-        # Katalog auf das filtern, was dieses Gerät wirklich meldet
-        self.sensor_defs = matching_definitions(by_module)
+        # Union of what the device reports now and what it reported before.
+        self.known_ids |= set(self.available_ids)
+        remembered = _by_module(self.known_ids)
+        self.sensor_defs = matching_definitions(remembered)
+
+        nur_erinnert = sorted(self.known_ids - set(self.available_ids))
+        if nur_erinnert:
+            _LOGGER.debug(
+                "Process data not advertised in this run but kept from an "
+                "earlier one: %s",
+                ", ".join(nur_erinnert),
+            )
 
         _LOGGER.info(
-            "Verfügbare Prozessdaten-Module: %s – daraus %d bekannte Sensoren",
+            "Available process data modules: %s - yielding %d known sensors",
             ", ".join(f"{m} ({len(i)})" for m, i in sorted(by_module.items())),
             len(self.sensor_defs),
         )
         _LOGGER.debug(
-            "Alle verfügbaren Prozessdaten-IDs: %s", ", ".join(self.available_ids)
+            "All available process data ids: %s", ", ".join(self.available_ids)
         )
         unbekannt = sorted(
             set(self.available_ids)
@@ -229,9 +266,7 @@ class KostalApiReader:
             if data_id in by_module.get(module_id, []):
                 self._ac_power_module = module_id
                 self._ac_power_id = data_id
-                _LOGGER.info(
-                    "AC-Leistungs-ID gefunden: %s", qualify(module_id, data_id)
-                )
+                _LOGGER.info("AC power id found: %s", qualify(module_id, data_id))
                 return
 
         # 3. Heuristik über alle Module: etwas, das nach AC-Wirkleistung aussieht
@@ -244,9 +279,9 @@ class KostalApiReader:
             and "DC" not in data_id
         ]
         _LOGGER.warning(
-            "Keine AC-Leistungs-ID aus %s gefunden. Mögliche Kandidaten laut "
-            "Namensmuster: %s. Bitte passende ID unter Einstellungen → "
-            "Geräte & Dienste → Konfigurieren im Feld 'AC-Leistungs-ID' wählen.",
+            "No AC power id found among %s. Candidates by naming pattern: "
+            "%s. Pick the right one under Settings > Devices & Services > "
+            "Configure, field 'AC power id'.",
             [qualify(m, d) for m, d in AC_POWER_CANDIDATES],
             ", ".join(heuristic) or "keine",
         )
@@ -264,10 +299,10 @@ class KostalApiReader:
             if data_id in by_module.get(module_id, []):
                 self._ac_power_module = module_id
                 self._ac_power_id = data_id
-                _LOGGER.info("AC-Leistungs-ID (manuell konfiguriert): %s", override)
+                _LOGGER.info("AC power id (configured manually): %s", override)
                 return True
             _LOGGER.warning(
-                "Konfigurierte AC-Leistungs-ID '%s' existiert nicht. Verfügbar: %s",
+                "Configured AC power id '%s' does not exist. Available: %s",
                 override,
                 ", ".join(self.available_ids),
             )
@@ -285,15 +320,13 @@ class KostalApiReader:
                 self._ac_power_module = candidate_module
                 self._ac_power_id = data_id
                 _LOGGER.info(
-                    "AC-Leistungs-ID (manuell konfiguriert, Modul automatisch "
-                    "ergänzt): %s",
+                    "AC power id (configured manually, module filled in): %s",
                     qualify(candidate_module, data_id),
                 )
                 return True
 
         _LOGGER.warning(
-            "Konfigurierte AC-Leistungs-ID '%s' existiert in keinem Modul. "
-            "Verfügbar: %s",
+            "Configured AC power id '%s' does not exist in any module. Available: %s",
             override,
             ", ".join(self.available_ids),
         )
@@ -304,7 +337,7 @@ class KostalApiReader:
         for candidate in NOMINAL_POWER_CANDIDATES:
             try:
                 result = await client.get_setting_values(MODULE_LOCAL, [candidate])
-            except Exception:  # noqa: BLE001
+            except Exception:
                 continue
             raw = result.get(MODULE_LOCAL, {}).get(candidate)
             if raw is None:
@@ -316,13 +349,15 @@ class KostalApiReader:
             if value > 0:
                 self.nominal_power_w = value
                 _LOGGER.info(
-                    "Nennwirkleistung vom Gerät gelesen: %.0f W (%s)", value, candidate
+                    "Nominal active power read from the device: %.0f W (%s)",
+                    value,
+                    candidate,
                 )
                 return
 
         _LOGGER.debug(
-            "Nennwirkleistung nicht automatisch ermittelbar – "
-            "manuelle Eingabe in den Integrations-Optionen nötig."
+            "Nominal power could not be determined automatically - "
+            "set it manually in the integration options."
         )
 
     # ── Datenabruf ────────────────────────────────────────────────────────
@@ -370,7 +405,7 @@ class KostalApiReader:
 
         try:
             results = await fetch_all()
-        except Exception:  # noqa: BLE001
+        except Exception:
             # Session evtl. abgelaufen -> einmal neu anmelden und wiederholen
             await client.login(self._password)
             results = await fetch_all()
@@ -419,9 +454,7 @@ class KostalApiReader:
 
     async def async_close(self) -> None:
         if self._client is not None:
-            try:
+            with contextlib.suppress(Exception):
                 await self._client.logout()
-            except Exception:  # noqa: BLE001
-                pass
         if self._session is not None and not self._session.closed:
             await self._session.close()

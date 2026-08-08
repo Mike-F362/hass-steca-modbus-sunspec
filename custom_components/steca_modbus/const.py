@@ -12,6 +12,7 @@ Empirisch bestätigte Modbus-Adressen (Wireshark-Trace, Solarwatt EM):
 Disable-Sequenz: 40217=100, dann 40221=0
 Enable-Sequenz:  40217=<wert>, dann 40221=1
 """
+
 from __future__ import annotations
 
 from homeassistant.const import Platform
@@ -49,8 +50,8 @@ CONF_API_SCAN_INTERVAL = "api_scan_interval"
 
 DEFAULT_PORT = 1502
 DEFAULT_UNIT_ID = 71
-DEFAULT_SCAN_INTERVAL = 10       # Modbus/SunSpec
-DEFAULT_API_SCAN_INTERVAL = 30   # Web-API (pykoplenti)
+DEFAULT_SCAN_INTERVAL = 10  # Modbus/SunSpec
+DEFAULT_API_SCAN_INTERVAL = 30  # Web-API (pykoplenti)
 DEFAULT_NAME = "Steca Wechselrichter"
 
 # --- Verbindung Web-API -----------------------------------------------
@@ -58,6 +59,13 @@ CONF_PASSWORD = "password"
 # Optional: Prozessdaten-ID für die AC-Wirkleistung manuell festlegen,
 # falls die Auto-Erkennung auf dem Gerät nicht greift (leer = automatisch).
 CONF_AC_POWER_ID = "ac_power_id"
+
+# Qualified process-data ids ("module/id") seen in any earlier discovery run.
+# Stored on the config entry, not user-editable. The device does not always
+# advertise every datum - scb:event/ErrMc only appears once an error has
+# occurred - so discovery has to be cumulative, otherwise such an entity would
+# be created once and pruned on the next reload.
+CONF_KNOWN_IDS = "known_process_data_ids"
 
 # Hinweis: Die Modbus-Schreibregister (40217 / 40221) sind in
 # modbus_writer.py definiert – dort sind sie der einzige Verwender.
@@ -89,7 +97,7 @@ CONF_GAIN = "gain"
 CONF_MIN_SETPOINT_PERCENT = "min_setpoint_percent"
 CONF_CONTROL_INTERVAL = "control_interval"
 
-DEFAULT_INVERT_GRID_SIGN = True   # batteryflex liefert negativ = Einspeisung
+DEFAULT_INVERT_GRID_SIGN = True  # batteryflex liefert negativ = Einspeisung
 DEFAULT_FEEDIN_LIMIT_PERCENT = 70
 DEFAULT_DEADBAND_W = 50
 DEFAULT_GAIN = 1.0

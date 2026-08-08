@@ -12,17 +12,18 @@ Both data sources are independently optional since v1.8.0:
 If neither source works the config flow refuses the entry; a running entry
 that loses both sources fails to set up and Home Assistant retries.
 """
+
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass, field
+import logging
 
-import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import entity_registry as er
+import voluptuous as vol
 
 from . import const, entity_scope
 from .coordinator import StecaCoordinator, SunSpecCoordinator
@@ -86,6 +87,7 @@ def platforms_for(has_modbus: bool) -> list[str]:
 
 # ── Source setup ────────────────────────────────────────────────────────────
 
+
 async def _async_setup_modbus(
     hass: HomeAssistant, data: dict, scan_interval: int
 ) -> tuple[SunSpecCoordinator | None, LimitControl | None]:
@@ -110,7 +112,7 @@ async def _async_setup_modbus(
     )
     try:
         await writer.async_test()
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:
         _LOGGER.warning(
             "Modbus TCP unreachable at %s:%s - no SunSpec sensors and no "
             "feed-in control for this entry: %s",
@@ -139,7 +141,7 @@ async def _async_setup_modbus(
                 "No supported SunSpec model found - register sensors are "
                 "unavailable, feed-in control still works."
             )
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:
         _LOGGER.warning(
             "SunSpec register scan failed - register sensors are unavailable, "
             "feed-in control still works: %s",
@@ -151,7 +153,10 @@ async def _async_setup_modbus(
 
 
 async def _async_setup_web_api(
-    hass: HomeAssistant, data: dict, scan_interval: int
+    hass: HomeAssistant,
+    data: dict,
+    scan_interval: int,
+    entry: ConfigEntry | None = None,
 ) -> StecaCoordinator | None:
     """Bring up the web API read path. Returns None if it is off or fails."""
     password = data.get(const.CONF_PASSWORD)
@@ -163,20 +168,41 @@ async def _async_setup_web_api(
         host=data[CONF_HOST],
         password=password,
         ac_power_id_override=data.get(const.CONF_AC_POWER_ID) or None,
+        known_ids=list(data.get(const.CONF_KNOWN_IDS) or []),
     )
     coordinator = StecaCoordinator(hass, api=api, scan_interval=scan_interval)
     try:
         await api.async_connect()
         await coordinator.async_config_entry_first_refresh()
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:
         _LOGGER.warning(
-            "Web API unavailable - statistics sensors are missing for this "
-            "entry: %s",
+            "Web API unavailable - statistics sensors are missing for this entry: %s",
             err,
         )
         await api.async_close()
         return None
+
+    _persist_known_ids(hass, entry, api)
     return coordinator
+
+
+def _persist_known_ids(
+    hass: HomeAssistant, entry: ConfigEntry | None, api: KostalApiReader
+) -> None:
+    """Remember every process datum ever discovered, on the config entry.
+
+    Without this, a datum the device only advertises occasionally would lose
+    its entity on the next reload.
+    """
+    if entry is None:
+        return
+    known = sorted(api.known_ids)
+    if known == list(entry.data.get(const.CONF_KNOWN_IDS) or []):
+        return
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, const.CONF_KNOWN_IDS: known}
+    )
+    _LOGGER.debug("Remembered %d process data ids on the config entry", len(known))
 
 
 def _resolve_peak_power(data: dict, coordinator: StecaCoordinator | None) -> float:
@@ -205,6 +231,7 @@ def _resolve_peak_power(data: dict, coordinator: StecaCoordinator | None) -> flo
 
 # ── Entry lifecycle ─────────────────────────────────────────────────────────
 
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data = {**entry.data, **entry.options}
     scope = entity_scope.normalize(data.get(const.CONF_ENTITY_SCOPE))
@@ -225,7 +252,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     coordinator: StecaCoordinator | None = None
     if data.get(const.CONF_USE_WEB_API, True):
-        coordinator = await _async_setup_web_api(hass, data, api_interval)
+        coordinator = await _async_setup_web_api(hass, data, api_interval, entry)
 
     if sunspec_coordinator is None and control is None and coordinator is None:
         raise ConfigEntryNotReady(
@@ -268,7 +295,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     )
                 ),
                 control_interval=int(
-                    data.get(const.CONF_CONTROL_INTERVAL, const.DEFAULT_CONTROL_INTERVAL)
+                    data.get(
+                        const.CONF_CONTROL_INTERVAL, const.DEFAULT_CONTROL_INTERVAL
+                    )
                 ),
             ),
         )
@@ -324,6 +353,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 # ── Entity registry cleanup ─────────────────────────────────────────────────
+
 
 def _prune_stale_entities(
     hass: HomeAssistant, entry: ConfigEntry, runtime: StecaRuntimeData
@@ -385,6 +415,7 @@ def _log_verbose_warning(runtime: StecaRuntimeData) -> None:
 
 
 # ── Services ────────────────────────────────────────────────────────────────
+
 
 @callback
 def _async_register_services(hass: HomeAssistant) -> None:

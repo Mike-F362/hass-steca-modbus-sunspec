@@ -5,10 +5,11 @@ Modelltabellen (103, 120, 160, 802, ...) direkt per Modbus TCP – als eigener,
 unabhängiger Coordinator, damit ein Ausfall der einen Datenquelle die andere
 nicht beeinträchtigt (siehe modbus_reader.py).
 """
+
 from __future__ import annotations
 
-import logging
 from datetime import timedelta
+import logging
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -47,8 +48,8 @@ class StecaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_update_data(self) -> dict[str, Any]:
         try:
             return await self.api.async_get_data()
-        except Exception as err:  # noqa: BLE001
-            raise UpdateFailed(f"Web-API Fehler: {err}") from err
+        except Exception as err:
+            raise UpdateFailed(f"Web API error: {err}") from err
 
 
 class SunSpecCoordinator(DataUpdateCoordinator[dict[int, dict[str, Any]]]):
@@ -92,5 +93,5 @@ class SunSpecCoordinator(DataUpdateCoordinator[dict[int, dict[str, Any]]]):
     async def _async_update_data(self) -> dict[int, dict[str, Any]]:
         try:
             return await self.reader.async_read_all()
-        except Exception as err:  # noqa: BLE001
-            raise UpdateFailed(f"SunSpec-Modbus-Fehler: {err}") from err
+        except Exception as err:
+            raise UpdateFailed(f"SunSpec Modbus error: {err}") from err

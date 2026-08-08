@@ -87,7 +87,7 @@ async def test_erster_fehler_setzt_backoff():
     assert control.calls == 1
     assert controller.write_failures == 1
     assert controller._retry_after > 0
-    assert "Schreibfehler" in controller.last_reason
+    assert "write error" in controller.last_reason
 
 
 async def test_weiterer_zyklus_schreibt_waehrend_backoff_nicht():
@@ -99,7 +99,7 @@ async def test_weiterer_zyklus_schreibt_waehrend_backoff_nicht():
     await controller._run_cycle(force=True)
     await controller._run_cycle(force=True)
     assert control.calls == 1  # still just the one attempt
-    assert "ausgesetzt" in controller.last_reason
+    assert "suspended" in controller.last_reason
 
 
 async def test_backoff_waechst_exponentiell():
@@ -160,7 +160,7 @@ async def test_write_not_supported_legt_regelung_still():
     await controller._run_cycle(force=True)
 
     assert controller.write_blocked is True
-    assert "nicht möglich" in controller.last_reason
+    assert "not possible" in controller.last_reason
 
 
 async def test_nach_write_not_supported_keine_weiteren_versuche():
@@ -171,7 +171,7 @@ async def test_nach_write_not_supported_keine_weiteren_versuche():
     for _ in range(5):
         await controller._run_cycle(force=True)
     assert control.calls == 1
-    assert "keine Sollwerte" in controller.last_reason
+    assert "does not accept" in controller.last_reason
 
 
 # ── Honest status ────────────────────────────────────────────────────────────
@@ -184,7 +184,7 @@ async def test_status_behauptet_kein_gesetztes_limit_bei_fehler():
     # The setpoint really is unchanged ...
     assert control.current_setpoint_pct == 100.0
     # ... and the status says so instead of announcing "100% -> 97%"
-    assert "Schreibfehler" in controller.last_reason
+    assert "write error" in controller.last_reason
 
 
 async def test_erfolgreicher_zyklus_meldet_normalen_grund():
@@ -192,5 +192,5 @@ async def test_erfolgreicher_zyklus_meldet_normalen_grund():
     await controller._run_cycle(force=True)
 
     assert control.calls == 1
-    assert "Schreibfehler" not in controller.last_reason
+    assert "write error" not in controller.last_reason
     assert controller.write_failures == 0

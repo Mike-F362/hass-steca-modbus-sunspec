@@ -1,17 +1,18 @@
-"""Proportionalregler für die dynamische Einspeisebegrenzung.
+"""Proportional controller for the dynamic feed-in limit.
 
-Die eigentliche Rechenlogik liegt in regulation_math.py (dort auch getestet).
-Diese Klasse kümmert sich nur um HA-Anbindung: Trigger, Throttling, Schreiben.
+The arithmetic lives in regulation_math.py, where it is also tested. This
+class only does the Home Assistant side: triggers, throttling, writing.
 
-Startverhalten: WR läuft ungedrosselt (100 %). Erst wenn die gemessene
-Einspeisung die Schwelle überschreitet, wird gedrosselt.
+Start-up behaviour: the inverter runs unrestricted (100 %). Curtailment only
+begins once the measured feed-in exceeds the threshold.
 """
+
 from __future__ import annotations
 
-import logging
-import time
 from dataclasses import dataclass
 from datetime import timedelta
+import logging
+import time
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import (
@@ -27,7 +28,7 @@ _LOGGER = logging.getLogger(__name__)
 
 # A failing write used to be retried every control cycle, which produced one
 # full traceback per cycle in the log (the user saw a wall of identical
-# "Schreibfehler Register 40217=97" entries). Consecutive failures now back
+# "write error register 40217=97" entries). Consecutive failures now back
 # off exponentially between these bounds, and the traceback is logged once.
 _BACKOFF_START_S = 30.0
 _BACKOFF_MAX_S = 900.0
@@ -60,8 +61,8 @@ class FeedInController:
         self._last_run: float = 0.0
         self._unsub_state = None
         self._unsub_timer = None
-        # Letzte Diagnose-Info, wird von Sensoren als Attribut angezeigt
-        self.last_reason: str = "noch kein Regelzyklus gelaufen"
+        # Last diagnostic message; surfaced as the regulation status state.
+        self.last_reason: str = "no control cycle has run yet"
         # Write failure handling. `write_failures` counts consecutive
         # failures, `_retry_after` is a monotonic deadline before which no
         # further write is attempted, and `write_blocked` latches when the
@@ -82,17 +83,17 @@ class FeedInController:
     async def async_start(self) -> None:
         if self.config.peak_power_wp <= 0:
             _LOGGER.error(
-                "Anlagenleistung ist %s Wp – die Regelung ist damit deaktiviert. "
-                "Bitte unter Einstellungen → Geräte & Dienste → Konfigurieren "
-                "einen Wert > 0 eintragen.",
+                "Plant power is %s Wp, so regulation is disabled. Set a value "
+                "greater than zero under Settings > Devices & Services > "
+                "Configure.",
                 self.config.peak_power_wp,
             )
-            self.last_reason = "Anlagenleistung (Wp) ist 0 – Regelung inaktiv"
+            self.last_reason = "plant power (Wp) is 0 - regulation inactive"
         else:
             _LOGGER.info(
-                "FeedInController gestartet. Sensor=%s, Schwelle=%.0fW "
-                "(%.0f%% von %.0fWp), Totband=%.0fW, Gain=%.2f, Zyklus=%ss. "
-                "WR startet ungedrosselt (100%%).",
+                "Feed-in controller started. sensor=%s, threshold=%.0f W "
+                "(%.0f%% of %.0f Wp), deadband=%.0f W, gain=%.2f, cycle=%s s. "
+                "The inverter starts unrestricted (100%%).",
                 self.config.grid_sensor_entity_id,
                 self.target_export_w,
                 self.config.feedin_limit_percent,
@@ -104,8 +105,8 @@ class FeedInController:
 
         if not self.hass.states.get(self.config.grid_sensor_entity_id):
             _LOGGER.warning(
-                "Netz-Sensor %s existiert (noch) nicht. Die Regelung bleibt "
-                "wirkungslos, bis der Sensor Werte liefert.",
+                "Grid sensor %s does not exist (yet). Regulation stays ineffective "
+                "until the sensor delivers values.",
                 self.config.grid_sensor_entity_id,
             )
 
@@ -133,34 +134,34 @@ class FeedInController:
         self.hass.async_create_task(self._run_cycle())
 
     async def async_set_feedin_limit_percent(self, percent: float) -> None:
-        """Live-Änderung der Schwelle über das Dashboard-Entity."""
+        """Live change of the threshold from the dashboard entity."""
         self.config.feedin_limit_percent = percent
-        _LOGGER.info("Einspeisegrenze auf %.0f%% geändert", percent)
+        _LOGGER.info("Feed-in limit changed to %.0f%%", percent)
         await self._run_cycle(force=True)
 
     def _read_grid_sensor(self) -> float | None:
         state = self.hass.states.get(self.config.grid_sensor_entity_id)
         if state is None:
-            self.last_reason = f"Sensor {self.config.grid_sensor_entity_id} nicht gefunden"
+            self.last_reason = f"sensor {self.config.grid_sensor_entity_id} not found"
             return None
         if state.state in ("unknown", "unavailable", "", None):
-            self.last_reason = f"Sensor liefert '{state.state}'"
+            self.last_reason = f"sensor reports '{state.state}'"
             return None
         try:
             return float(state.state)
         except (TypeError, ValueError):
-            self.last_reason = f"Sensorwert nicht numerisch: '{state.state}'"
+            self.last_reason = f"sensor value is not numeric: '{state.state}'"
             return None
 
     def _notify(self) -> None:
-        """Entities über neuen Regelungs-Status informieren."""
+        """Tell the entities about a new regulation status."""
         notify = getattr(self.control, "async_update_listeners", None)
         if callable(notify):
             notify()
 
     async def _run_cycle(self, force: bool = False) -> None:
         if not self.control.regulation_enabled:
-            self.last_reason = "Regelung per Schalter deaktiviert"
+            self.last_reason = "regulation switched off"
             self._notify()
             return
 
@@ -172,7 +173,7 @@ class FeedInController:
 
         raw = self._read_grid_sensor()
         if raw is None:
-            _LOGGER.debug("Regelzyklus übersprungen: %s", self.last_reason)
+            _LOGGER.debug("Control cycle skipped: %s", self.last_reason)
             self._notify()
             return
 
@@ -191,7 +192,7 @@ class FeedInController:
             )
         except RegulationError as err:
             self.last_reason = str(err)
-            _LOGGER.error("Regelung nicht möglich: %s", err)
+            _LOGGER.error("Regulation not possible: %s", err)
             self._notify()
             return
 
@@ -199,42 +200,42 @@ class FeedInController:
         self._notify()
 
         if not result.should_write:
-            _LOGGER.debug("Kein Schreibvorgang: %s", result.reason)
+            _LOGGER.debug("No write: %s", result.reason)
             return
 
         # The device has permanently refused writes - keep regulating the
         # numbers for diagnostics but stop hammering the Modbus interface.
         if self.write_blocked:
             self.last_reason = (
-                f"{result.reason} – nicht geschrieben: Wechselrichter nimmt "
-                f"keine Sollwerte über Modbus an"
+                f"{result.reason} - not written: the inverter does not accept "
+                f"setpoints over Modbus"
             )
             self._notify()
             return
 
         # Still inside the backoff window after a previous failure.
         if now < self._retry_after:
-            wartend = int(self._retry_after - now)
+            waiting = int(self._retry_after - now)
             self.last_reason = (
-                f"{result.reason} – Schreibversuch ausgesetzt, erneuter "
-                f"Versuch in {wartend}s ({self.write_failures} Fehler in Folge)"
+                f"{result.reason} - write suspended, retrying in {waiting} s "
+                f"({self.write_failures} consecutive failures)"
             )
             self._notify()
             return
 
-        _LOGGER.info("Abregelung: %s", result.reason)
+        _LOGGER.info("Curtailment: %s", result.reason)
         try:
             await self.control.async_set_limit(result.target_pct)
         except WriteNotSupported as err:
             # Permanent: every known strategy was rejected.
             self.write_blocked = True
-            self.last_reason = f"Schreiben nicht möglich: {err}"
+            self.last_reason = f"writing not possible: {err}"
             _LOGGER.error(
                 "Curtailment disabled - the inverter does not accept setpoint "
                 "writes: %s",
                 err,
             )
-        except Exception as err:  # noqa: BLE001
+        except Exception as err:
             self._on_write_failure(err, result.reason, now)
         else:
             self._on_write_success()
@@ -247,8 +248,8 @@ class FeedInController:
         delay = min(_BACKOFF_START_S * (2 ** (self.write_failures - 1)), _BACKOFF_MAX_S)
         self._retry_after = now + delay
         self.last_reason = (
-            f"Schreibfehler ({self.write_failures}. in Folge): {err} – "
-            f"nächster Versuch in {int(delay)}s"
+            f"write error ({self.write_failures} in a row): {err} - "
+            f"next attempt in {int(delay)} s"
         )
 
         if not self._logged_trace:
@@ -263,8 +264,7 @@ class FeedInController:
             )
         else:
             _LOGGER.warning(
-                "Failed to set the power limit (%s consecutive): %s - "
-                "retrying in %ss",
+                "Failed to set the power limit (%s consecutive): %s - retrying in %ss",
                 self.write_failures,
                 err,
                 int(delay),

@@ -76,7 +76,7 @@ def test_within_deadband_no_write():
     # Ziel 4900W, Einspeisung 4950W → Abweichung 50W, Totband = 7000*0.012 = 84W
     r = compute(make_input(grid_power_raw=-4950.0))
     assert r.should_write is False
-    assert "Totband" in r.reason
+    assert "deadband" in r.reason
 
 
 def test_deadband_uses_larger_of_two():
@@ -100,7 +100,7 @@ def test_drosselung_bei_ueberschreitung():
     r = compute(make_input(grid_power_raw=-6000.0))
     assert r.should_write is True
     assert r.target_pct == 84.0
-    assert r.einspeisung_w == 6000.0
+    assert r.export_w == 6000.0
     assert r.target_export_w == 4900.0
 
 

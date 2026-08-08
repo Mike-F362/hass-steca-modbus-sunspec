@@ -94,7 +94,7 @@ async def test_kein_schreiben_wenn_regelung_deaktiviert():
     hass.states.set(SENSOR, -6000)
     await ctrl._run_cycle(force=True)
     coord.async_set_limit.assert_not_awaited()
-    assert "deaktiviert" in ctrl.last_reason
+    assert "switched off" in ctrl.last_reason
 
 
 async def test_kein_absturz_bei_fehlendem_sensor():
@@ -102,7 +102,7 @@ async def test_kein_absturz_bei_fehlendem_sensor():
     hass.states.remove(SENSOR)
     await ctrl._run_cycle(force=True)
     coord.async_set_limit.assert_not_awaited()
-    assert "nicht gefunden" in ctrl.last_reason
+    assert "not found" in ctrl.last_reason
 
 
 async def test_kein_absturz_bei_unavailable():
@@ -118,7 +118,7 @@ async def test_kein_absturz_bei_nicht_numerischem_wert():
     hass.states.set(SENSOR, "kaputt")
     await ctrl._run_cycle(force=True)
     coord.async_set_limit.assert_not_awaited()
-    assert "nicht numerisch" in ctrl.last_reason
+    assert "not numeric" in ctrl.last_reason
 
 
 async def test_peak_power_null_wirft_keine_exception():
@@ -171,7 +171,7 @@ async def test_schreibfehler_wird_abgefangen():
     coord.async_set_limit = AsyncMock(side_effect=OSError("Modbus weg"))
     hass.states.set(SENSOR, -6000)
     await ctrl._run_cycle(force=True)  # darf NICHT werfen
-    assert "Schreibfehler" in ctrl.last_reason
+    assert "write error" in ctrl.last_reason
 
 
 async def test_target_export_w_bei_peak_null():

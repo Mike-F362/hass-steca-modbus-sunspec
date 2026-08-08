@@ -18,17 +18,17 @@ Modell, bei Fehler Fallback auf Einzelregister-Lesen; einzelne fehlende
 Register werden dann als "nicht verfügbar" (None) decodiert, statt den
 kompletten Modell-Read scheitern zu lassen.
 """
+
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 import logging
 import math
 import struct
-from dataclasses import dataclass
 from typing import Any
 
 from .modbus_hub import ModbusHub
-
 from .sunspec_models import SKIP_MODELS, SUNSPEC_MODELS, SunSpecModel, SunSpecPoint
 
 _LOGGER = logging.getLogger(__name__)
@@ -94,7 +94,7 @@ def _decode_raw(point: SunSpecPoint, words: list[int | None]) -> Any:
         raw_bytes = b"".join(w.to_bytes(2, "big") for w in words)
         text = raw_bytes.split(b"\x00", 1)[0].decode("ascii", errors="replace").strip()
         return text or None
-    _LOGGER.debug("Unbekannter SunSpec-Typ '%s' für Punkt '%s'", t, point.key)
+    _LOGGER.debug("Unknown SunSpec type '%s' for point '%s'", t, point.key)
     return None
 
 
@@ -124,7 +124,11 @@ def _decode_points(
         value = raw.get(p.key)
         if p.sf:
             sf_value = lookup.get(p.sf)
-            result[p.key] = value * (10**sf_value) if value is not None and sf_value is not None else None
+            result[p.key] = (
+                value * (10**sf_value)
+                if value is not None and sf_value is not None
+                else None
+            )
         elif p.symbols:
             # An enum value that is not in the symbol table must NOT be
             # passed through raw: sensor.py turns points with symbols into
@@ -211,8 +215,10 @@ class SunSpecReader:
             if model_id in SUNSPEC_MODELS and model_id not in SKIP_MODELS:
                 models[model_id] = ModelLocation(model_id, current + 2, model_length)
                 _LOGGER.debug(
-                    "SunSpec-Modell %s gefunden bei Register %s (Länge %s)",
-                    model_id, current, model_length,
+                    "SunSpec model %s found at register %s (length %s)",
+                    model_id,
+                    current,
+                    model_length,
                 )
             current += model_length + 2
             await asyncio.sleep(0.05)
@@ -249,12 +255,17 @@ class SunSpecReader:
             modules: list[dict[str, Any]] = []
             rep_start = model.fixed_length
             for i in range(count):
-                block = registers[rep_start + i * model.repeating_length : rep_start + (i + 1) * model.repeating_length]
+                block = registers[
+                    rep_start + i * model.repeating_length : rep_start
+                    + (i + 1) * model.repeating_length
+                ]
                 if len(block) < model.repeating_length:
                     break
                 # Skalierungsfaktoren für Wiederholblock-Felder (z. B. DCV_SF)
                 # stehen im Fixblock -> als sf_overrides durchreichen.
-                module_result, _ = _decode_points(model.repeating_points, block, sf_overrides=fixed_raw)
+                module_result, _ = _decode_points(
+                    model.repeating_points, block, sf_overrides=fixed_raw
+                )
                 modules.append(module_result)
             data["_modules"] = modules
 
@@ -266,8 +277,10 @@ class SunSpecReader:
         for model_id in list(self.models):
             try:
                 data = await self.async_read_model(model_id)
-            except Exception as err:  # noqa: BLE001
-                _LOGGER.warning("Fehler beim Lesen von SunSpec-Modell %s: %s", model_id, err)
+            except Exception as err:
+                _LOGGER.warning(
+                    "Fehler beim Lesen von SunSpec-Modell %s: %s", model_id, err
+                )
                 data = None
             if data is not None:
                 result[model_id] = data

@@ -3,6 +3,7 @@
 Diese Trennung erlaubt es, die komplette Regellogik mit normalen pytest-Tests
 zu prüfen, ohne eine HA-Instanz hochzufahren (siehe tests/test_regulation_math.py).
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -14,9 +15,9 @@ class RegulationError(ValueError):
 
 @dataclass(frozen=True)
 class RegulationInput:
-    grid_power_raw: float      # Rohwert des Netz-Sensors
-    invert_sign: bool          # True: negativ = Einspeisung
-    peak_power_wp: float       # WR-/Anlagen-Nennleistung
+    grid_power_raw: float  # Rohwert des Netz-Sensors
+    invert_sign: bool  # True: negativ = Einspeisung
+    peak_power_wp: float  # WR-/Anlagen-Nennleistung
     feedin_limit_percent: float
     current_setpoint_pct: float
     deadband_w: float
@@ -28,9 +29,9 @@ class RegulationInput:
 class RegulationResult:
     should_write: bool
     target_pct: float
-    einspeisung_w: float
+    export_w: float
     target_export_w: float
-    abweichung_w: float
+    deviation_w: float
     deadband_used_w: float
     reason: str
 
@@ -48,8 +49,8 @@ def compute(inp: RegulationInput) -> RegulationResult:
     """Berechnet den neuen Sollwert.
 
     Formel entspricht der erprobten HA-Automation:
-        abweichung = einspeisung - ziel
-        delta_pct  = abweichung / peak_power_wp * 100 * gain
+        deviation = export_w - target
+        delta_pct  = deviation / peak_power_wp * 100 * gain
         ziel_pct   = aktuell - delta_pct   (geklemmt auf [min, 100])
 
     Totband: max(peak_power_wp * 1.2 %, deadband_w)
@@ -60,24 +61,24 @@ def compute(inp: RegulationInput) -> RegulationResult:
             f"{inp.peak_power_wp}. Bitte in den Integrations-Optionen setzen."
         )
 
-    einspeisung = normalize_export(inp.grid_power_raw, inp.invert_sign)
-    ziel_w = target_export_w(inp.peak_power_wp, inp.feedin_limit_percent)
-    abweichung = einspeisung - ziel_w
+    export_w = normalize_export(inp.grid_power_raw, inp.invert_sign)
+    target_w = target_export_w(inp.peak_power_wp, inp.feedin_limit_percent)
+    deviation = export_w - target_w
 
     deadband = max(inp.peak_power_wp * 0.012, inp.deadband_w)
 
-    if abs(abweichung) <= deadband:
+    if abs(deviation) <= deadband:
         return RegulationResult(
             should_write=False,
             target_pct=inp.current_setpoint_pct,
-            einspeisung_w=einspeisung,
-            target_export_w=ziel_w,
-            abweichung_w=abweichung,
+            export_w=export_w,
+            target_export_w=target_w,
+            deviation_w=deviation,
             deadband_used_w=deadband,
-            reason=f"innerhalb Totband (|{abweichung:.0f}W| <= {deadband:.0f}W)",
+            reason=f"within deadband (|{deviation:.0f} W| <= {deadband:.0f} W)",
         )
 
-    delta = abweichung / inp.peak_power_wp * 100.0 * inp.gain
+    delta = deviation / inp.peak_power_wp * 100.0 * inp.gain
     unclamped = inp.current_setpoint_pct - delta
     target = max(float(inp.min_setpoint_percent), min(100.0, unclamped))
 
@@ -88,12 +89,12 @@ def compute(inp: RegulationInput) -> RegulationResult:
         return RegulationResult(
             should_write=False,
             target_pct=inp.current_setpoint_pct,
-            einspeisung_w=einspeisung,
-            target_export_w=ziel_w,
-            abweichung_w=abweichung,
+            export_w=export_w,
+            target_export_w=target_w,
+            deviation_w=deviation,
             deadband_used_w=deadband,
             reason=(
-                f"Änderung < 1% (aktuell {inp.current_setpoint_pct:.0f}%, "
+                f"change < 1% (currently {inp.current_setpoint_pct:.0f}%, "
                 f"berechnet {target:.0f}%)"
             ),
         )
@@ -101,13 +102,13 @@ def compute(inp: RegulationInput) -> RegulationResult:
     return RegulationResult(
         should_write=True,
         target_pct=target,
-        einspeisung_w=einspeisung,
-        target_export_w=ziel_w,
-        abweichung_w=abweichung,
+        export_w=export_w,
+        target_export_w=target_w,
+        deviation_w=deviation,
         deadband_used_w=deadband,
         reason=(
-            f"Einspeisung {einspeisung:.0f}W vs Ziel {ziel_w:.0f}W "
-            f"(Abw. {abweichung:+.0f}W) → {inp.current_setpoint_pct:.0f}% "
+            f"feed-in {export_w:.0f} W vs target {target_w:.0f} W "
+            f"(deviation {deviation:+.0f} W) -> {inp.current_setpoint_pct:.0f}% "
             f"→ {target:.0f}%"
         ),
     )

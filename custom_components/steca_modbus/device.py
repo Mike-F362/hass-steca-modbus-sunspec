@@ -5,6 +5,7 @@ Home Assistant richtet die Plattformen parallel ein – liefert eine Plattform
 nur `identifiers` ohne `name`, kann das Gerät je nach Reihenfolge namenlos
 angelegt werden (Entity-IDs heißen dann z. B. `number.none_...`).
 """
+
 from __future__ import annotations
 
 from typing import Any

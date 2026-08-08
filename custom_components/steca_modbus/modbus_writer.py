@@ -36,9 +36,9 @@ Register layout (SunSpec model 123, offsets within its data block):
     +6  WMaxLimPct_RmpTms   ramp time
     +7  WMaxLim_Ena         1 = limitation active, 0 = inactive  (read/write)
 """
+
 from __future__ import annotations
 
-import asyncio
 import logging
 
 from pymodbus.exceptions import ModbusException
@@ -46,7 +46,7 @@ from pymodbus.exceptions import ModbusException
 from .modbus_hub import ModbusHub
 
 # Addresses for the layout observed on this device (model 123 data at 40214).
-REG_WMAXLIMPCT = 40217      # uint16, percent 0-100 (SF=0), WRITE-ONLY
+REG_WMAXLIMPCT = 40217  # uint16, percent 0-100 (SF=0), WRITE-ONLY
 REG_WMAXLIMPCT_ENA = 40221  # uint16, 1 = limitation active, 0 = inactive
 
 _LOGGER = logging.getLogger(__name__)
@@ -144,9 +144,11 @@ class ModbusWriter:
         """One FC6 write. Raises ModbusException if the device refuses it."""
         try:
             result = await self._hub.write_register(address, value)
-        except (ModbusException, ConnectionError, asyncio.TimeoutError) as err:
+        except (TimeoutError, ModbusException, ConnectionError) as err:
             self.last_attempts.append(f"{label} ({address}={value}): {err}")
-            raise ModbusException(f"{label}: write {address}={value} failed: {err}")
+            raise ModbusException(
+                f"{label}: write {address}={value} failed: {err}"
+            ) from err
 
         if result.isError():
             detail = _describe(result)
@@ -201,13 +203,13 @@ class ModbusWriter:
 
     # -- public operations ------------------------------------------------
 
-    async def set_limit(self, percent: int) -> None:
+    async def set_limit(self, percent: float) -> None:
         """Enable the limitation, then write the setpoint.
 
         The order matters: while WMaxLim_Ena is 0 the device answers any
         write to WMaxLimPct with ILLEGAL DATA ADDRESS.
         """
-        value = max(0, min(100, int(round(percent))))
+        value = max(0, min(100, round(percent)))
 
         async def sequence() -> None:
             await self._write(self._reg_enable, 1, "enable")

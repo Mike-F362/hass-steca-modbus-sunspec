@@ -4,6 +4,7 @@ Used for the ``verbose`` warning at setup time and for the table in the
 README. Runs the very same plan and the very same rules the platforms use,
 so the numbers cannot drift away from reality.
 """
+
 from __future__ import annotations
 
 from typing import Any
@@ -13,7 +14,9 @@ from .const import ENTITY_SCOPES
 from .entity_plan import PlannedEntity, plan
 
 
-def count_created(runtime: Any, planned: list[PlannedEntity] | None = None) -> dict[str, int]:
+def count_created(
+    runtime: Any, planned: list[PlannedEntity] | None = None
+) -> dict[str, int]:
     """How many entities each scope creates (enabled or not)."""
     items = plan(runtime) if planned is None else planned
     return {
@@ -22,7 +25,9 @@ def count_created(runtime: Any, planned: list[PlannedEntity] | None = None) -> d
     }
 
 
-def count_enabled(runtime: Any, planned: list[PlannedEntity] | None = None) -> dict[str, int]:
+def count_enabled(
+    runtime: Any, planned: list[PlannedEntity] | None = None
+) -> dict[str, int]:
     """How many entities each scope has enabled after setup."""
     items = plan(runtime) if planned is None else planned
     counts: dict[str, int] = {}

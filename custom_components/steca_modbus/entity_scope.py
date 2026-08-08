@@ -39,6 +39,7 @@ and timestamps change on every poll and would write a state to the database
 every few seconds without ever telling the user anything. They are therefore
 excluded everywhere except in ``verbose``.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass

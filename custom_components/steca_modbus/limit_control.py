@@ -10,10 +10,11 @@ device: register 40217 always reads back 0, so the current setpoint is kept
 in memory, and whether regulation is active is a Home Assistant concept in
 the first place.
 """
+
 from __future__ import annotations
 
-import logging
 from collections.abc import Callable
+import logging
 
 from .modbus_writer import ModbusWriter
 
@@ -33,7 +34,9 @@ class LimitControl:
 
     # -- listener plumbing (same shape as DataUpdateCoordinator) ----------
 
-    def async_add_listener(self, update_callback: Callable[[], None]) -> Callable[[], None]:
+    def async_add_listener(
+        self, update_callback: Callable[[], None]
+    ) -> Callable[[], None]:
         """Register a state-changed callback, return the unsubscribe handle."""
         self._listeners.append(update_callback)
 
@@ -50,7 +53,7 @@ class LimitControl:
     # -- write operations -------------------------------------------------
 
     async def async_set_limit(self, percent: float) -> None:
-        value = max(0, min(100, int(round(percent))))
+        value = max(0, min(100, round(percent)))
         await self.writer.set_limit(value)
         self.current_setpoint_pct = float(value)
         _LOGGER.debug("Limit set to %s%%", value)

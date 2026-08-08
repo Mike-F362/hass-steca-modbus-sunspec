@@ -15,16 +15,17 @@ Schema version 2 drops backwards compatibility on purpose (the user
 explicitly does not need to keep existing entries): the password became
 optional and the source flags plus the entity scope were added.
 """
+
 from __future__ import annotations
 
 import logging
 from typing import Any
 
-import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.helpers import selector
+import voluptuous as vol
 
 from . import const
 from .kostal_api import KostalApiReader
@@ -56,7 +57,7 @@ async def _probe_modbus(host: str, port: int, unit_id: int) -> tuple[bool, list[
     writer = ModbusWriter(host=host, port=port, unit_id=unit_id)
     try:
         await writer.async_test()
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:
         _LOGGER.debug("Modbus probe failed for %s:%s: %s", host, port, err)
         return False, []
     finally:
@@ -65,7 +66,7 @@ async def _probe_modbus(host: str, port: int, unit_id: int) -> tuple[bool, list[
     reader = SunSpecReader(host=host, port=port, unit_id=unit_id)
     try:
         return True, sorted(await reader.async_discover())
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:
         _LOGGER.debug("SunSpec discovery failed for %s:%s: %s", host, port, err)
         return True, []
     finally:
@@ -77,7 +78,7 @@ async def _probe_web_api(host: str, password: str) -> tuple[bool, dict[str, Any]
     api = KostalApiReader(host, password)
     try:
         return True, await api.async_test()
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:
         _LOGGER.debug("Web API probe failed for %s: %s", host, err)
         return False, {}
     finally:
@@ -131,20 +132,24 @@ class StecaConfigFlow(config_entries.ConfigFlow, domain=const.DOMAIN):
 
         return self.async_show_form(
             step_id="user",
-            data_schema=vol.Schema({
-                vol.Required(CONF_NAME, default=const.DEFAULT_NAME): str,
-                vol.Required(CONF_HOST): str,
-                vol.Required(CONF_PORT, default=const.DEFAULT_PORT): int,
-                vol.Required(const.CONF_UNIT_ID, default=const.DEFAULT_UNIT_ID): int,
-                vol.Optional(const.CONF_PASSWORD, default=""): str,
-                vol.Required(
-                    const.CONF_SCAN_INTERVAL, default=const.DEFAULT_SCAN_INTERVAL
-                ): vol.All(vol.Coerce(int), vol.Range(min=1)),
-                vol.Required(
-                    const.CONF_API_SCAN_INTERVAL,
-                    default=const.DEFAULT_API_SCAN_INTERVAL,
-                ): vol.All(vol.Coerce(int), vol.Range(min=5)),
-            }),
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_NAME, default=const.DEFAULT_NAME): str,
+                    vol.Required(CONF_HOST): str,
+                    vol.Required(CONF_PORT, default=const.DEFAULT_PORT): int,
+                    vol.Required(
+                        const.CONF_UNIT_ID, default=const.DEFAULT_UNIT_ID
+                    ): int,
+                    vol.Optional(const.CONF_PASSWORD, default=""): str,
+                    vol.Required(
+                        const.CONF_SCAN_INTERVAL, default=const.DEFAULT_SCAN_INTERVAL
+                    ): vol.All(vol.Coerce(int), vol.Range(min=1)),
+                    vol.Required(
+                        const.CONF_API_SCAN_INTERVAL,
+                        default=const.DEFAULT_API_SCAN_INTERVAL,
+                    ): vol.All(vol.Coerce(int), vol.Range(min=5)),
+                }
+            ),
             errors=errors,
         )
 
@@ -163,11 +168,13 @@ class StecaConfigFlow(config_entries.ConfigFlow, domain=const.DOMAIN):
 
         return self.async_show_form(
             step_id="sources",
-            data_schema=vol.Schema({
-                vol.Required(
-                    const.CONF_ENTITY_SCOPE, default=const.DEFAULT_ENTITY_SCOPE
-                ): _scope_selector(),
-            }),
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        const.CONF_ENTITY_SCOPE, default=const.DEFAULT_ENTITY_SCOPE
+                    ): _scope_selector(),
+                }
+            ),
             description_placeholders={
                 "modbus": "ja" if self._has_modbus else "nein",
                 "web_api": "ja" if self._has_web_api else "nein",
@@ -183,28 +190,39 @@ class StecaConfigFlow(config_entries.ConfigFlow, domain=const.DOMAIN):
             )
         return self.async_show_form(
             step_id="control",
-            data_schema=vol.Schema({
-                vol.Required(const.CONF_GRID_SENSOR): selector.EntitySelector(
-                    selector.EntitySelectorConfig(domain="sensor")
-                ),
-                vol.Required(const.CONF_INVERT_GRID_SIGN, default=const.DEFAULT_INVERT_GRID_SIGN): bool,
-                vol.Required(
-                    const.CONF_PEAK_POWER_WP,
-                    default=self._detected_nominal_power or 7000.0,
-                ): vol.All(
-                    vol.Coerce(float), vol.Range(min=1)
-                ),
-                vol.Required(
-                    const.CONF_FEEDIN_LIMIT_PERCENT,
-                    default=const.DEFAULT_FEEDIN_LIMIT_PERCENT,
-                ): vol.All(vol.Coerce(float), vol.Range(min=0, max=100)),
-                vol.Required(const.CONF_DEADBAND_W, default=const.DEFAULT_DEADBAND_W): vol.Coerce(float),
-                vol.Required(const.CONF_GAIN, default=const.DEFAULT_GAIN): vol.All(
-                    vol.Coerce(float), vol.Range(min=0.05, max=5.0)
-                ),
-                vol.Required(const.CONF_MIN_SETPOINT_PERCENT, default=const.DEFAULT_MIN_SETPOINT_PERCENT): int,
-                vol.Required(const.CONF_CONTROL_INTERVAL, default=const.DEFAULT_CONTROL_INTERVAL): int,
-            }),
+            data_schema=vol.Schema(
+                {
+                    vol.Required(const.CONF_GRID_SENSOR): selector.EntitySelector(
+                        selector.EntitySelectorConfig(domain="sensor")
+                    ),
+                    vol.Required(
+                        const.CONF_INVERT_GRID_SIGN,
+                        default=const.DEFAULT_INVERT_GRID_SIGN,
+                    ): bool,
+                    vol.Required(
+                        const.CONF_PEAK_POWER_WP,
+                        default=self._detected_nominal_power or 7000.0,
+                    ): vol.All(vol.Coerce(float), vol.Range(min=1)),
+                    vol.Required(
+                        const.CONF_FEEDIN_LIMIT_PERCENT,
+                        default=const.DEFAULT_FEEDIN_LIMIT_PERCENT,
+                    ): vol.All(vol.Coerce(float), vol.Range(min=0, max=100)),
+                    vol.Required(
+                        const.CONF_DEADBAND_W, default=const.DEFAULT_DEADBAND_W
+                    ): vol.Coerce(float),
+                    vol.Required(const.CONF_GAIN, default=const.DEFAULT_GAIN): vol.All(
+                        vol.Coerce(float), vol.Range(min=0.05, max=5.0)
+                    ),
+                    vol.Required(
+                        const.CONF_MIN_SETPOINT_PERCENT,
+                        default=const.DEFAULT_MIN_SETPOINT_PERCENT,
+                    ): int,
+                    vol.Required(
+                        const.CONF_CONTROL_INTERVAL,
+                        default=const.DEFAULT_CONTROL_INTERVAL,
+                    ): int,
+                }
+            ),
         )
 
     @staticmethod
@@ -232,7 +250,7 @@ class StecaOptionsFlow(config_entries.OptionsFlow):
         if not available:
             return str
 
-        options = [""] + available
+        options = ["", *available]
         if current_value and current_value not in options:
             # Already configured value that is not (yet) in the list
             options.append(current_value)
@@ -263,41 +281,69 @@ class StecaOptionsFlow(config_entries.OptionsFlow):
 
         # Regulation parameters are pointless without a Modbus write path.
         if has_modbus:
-            schema.update({
-                vol.Required(const.CONF_GRID_SENSOR, default=current.get(const.CONF_GRID_SENSOR)): selector.EntitySelector(
-                    selector.EntitySelectorConfig(domain="sensor")
-                ),
-                vol.Required(const.CONF_INVERT_GRID_SIGN, default=current.get(const.CONF_INVERT_GRID_SIGN, const.DEFAULT_INVERT_GRID_SIGN)): bool,
-                vol.Required(
-                    const.CONF_PEAK_POWER_WP,
-                    default=current.get(const.CONF_PEAK_POWER_WP, 7000.0),
-                ): vol.All(vol.Coerce(float), vol.Range(min=1)),
-                vol.Required(const.CONF_DEADBAND_W, default=current.get(const.CONF_DEADBAND_W, const.DEFAULT_DEADBAND_W)): vol.Coerce(float),
-                vol.Required(
-                    const.CONF_GAIN,
-                    default=current.get(const.CONF_GAIN, const.DEFAULT_GAIN),
-                ): vol.All(vol.Coerce(float), vol.Range(min=0.05, max=5.0)),
-                vol.Required(const.CONF_MIN_SETPOINT_PERCENT, default=current.get(const.CONF_MIN_SETPOINT_PERCENT, const.DEFAULT_MIN_SETPOINT_PERCENT)): int,
-                vol.Required(const.CONF_CONTROL_INTERVAL, default=current.get(const.CONF_CONTROL_INTERVAL, const.DEFAULT_CONTROL_INTERVAL)): int,
-                vol.Required(
-                    const.CONF_SCAN_INTERVAL,
-                    default=current.get(
-                        const.CONF_SCAN_INTERVAL, const.DEFAULT_SCAN_INTERVAL
+            schema.update(
+                {
+                    vol.Required(
+                        const.CONF_GRID_SENSOR,
+                        default=current.get(const.CONF_GRID_SENSOR),
+                    ): selector.EntitySelector(
+                        selector.EntitySelectorConfig(domain="sensor")
                     ),
-                ): vol.All(vol.Coerce(int), vol.Range(min=1)),
-            })
+                    vol.Required(
+                        const.CONF_INVERT_GRID_SIGN,
+                        default=current.get(
+                            const.CONF_INVERT_GRID_SIGN, const.DEFAULT_INVERT_GRID_SIGN
+                        ),
+                    ): bool,
+                    vol.Required(
+                        const.CONF_PEAK_POWER_WP,
+                        default=current.get(const.CONF_PEAK_POWER_WP, 7000.0),
+                    ): vol.All(vol.Coerce(float), vol.Range(min=1)),
+                    vol.Required(
+                        const.CONF_DEADBAND_W,
+                        default=current.get(
+                            const.CONF_DEADBAND_W, const.DEFAULT_DEADBAND_W
+                        ),
+                    ): vol.Coerce(float),
+                    vol.Required(
+                        const.CONF_GAIN,
+                        default=current.get(const.CONF_GAIN, const.DEFAULT_GAIN),
+                    ): vol.All(vol.Coerce(float), vol.Range(min=0.05, max=5.0)),
+                    vol.Required(
+                        const.CONF_MIN_SETPOINT_PERCENT,
+                        default=current.get(
+                            const.CONF_MIN_SETPOINT_PERCENT,
+                            const.DEFAULT_MIN_SETPOINT_PERCENT,
+                        ),
+                    ): int,
+                    vol.Required(
+                        const.CONF_CONTROL_INTERVAL,
+                        default=current.get(
+                            const.CONF_CONTROL_INTERVAL, const.DEFAULT_CONTROL_INTERVAL
+                        ),
+                    ): int,
+                    vol.Required(
+                        const.CONF_SCAN_INTERVAL,
+                        default=current.get(
+                            const.CONF_SCAN_INTERVAL, const.DEFAULT_SCAN_INTERVAL
+                        ),
+                    ): vol.All(vol.Coerce(int), vol.Range(min=1)),
+                }
+            )
 
-        schema.update({
-            vol.Required(
-                const.CONF_API_SCAN_INTERVAL,
-                default=current.get(
-                    const.CONF_API_SCAN_INTERVAL, const.DEFAULT_API_SCAN_INTERVAL
-                ),
-            ): vol.All(vol.Coerce(int), vol.Range(min=5)),
-            vol.Optional(
-                const.CONF_AC_POWER_ID,
-                default=current_ac_id,
-            ): self._ac_power_id_selector(current_ac_id),
-        })
+        schema.update(
+            {
+                vol.Required(
+                    const.CONF_API_SCAN_INTERVAL,
+                    default=current.get(
+                        const.CONF_API_SCAN_INTERVAL, const.DEFAULT_API_SCAN_INTERVAL
+                    ),
+                ): vol.All(vol.Coerce(int), vol.Range(min=5)),
+                vol.Optional(
+                    const.CONF_AC_POWER_ID,
+                    default=current_ac_id,
+                ): self._ac_power_id_selector(current_ac_id),
+            }
+        )
 
         return self.async_show_form(step_id="init", data_schema=vol.Schema(schema))

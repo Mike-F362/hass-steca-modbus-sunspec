@@ -13,6 +13,7 @@ Availability beats scope: an entity whose source the device does not provide
 is never planned, not even in ``verbose``. ``verbose`` means "show every
 register the device really has", not "invent entities".
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -20,7 +21,11 @@ from typing import Any
 
 from . import entity_scope
 from .api_sensors import ApiSensorDef
-from .combined_sensors import COMBINED_SENSORS, COVERED_SUNSPEC_FIELDS, CombinedSensorDef
+from .combined_sensors import (
+    COMBINED_SENSORS,
+    COVERED_SUNSPEC_FIELDS,
+    CombinedSensorDef,
+)
 from .entity_scope import ScopeCandidate
 from .sunspec_models import SUNSPEC_MODELS, SunSpecPoint
 
@@ -152,6 +157,7 @@ def mppt_module_count(runtime: Any) -> int:
 
 # ── Candidate construction per source ───────────────────────────────────────
 
+
 def _combined_candidate(definition: CombinedSensorDef) -> ScopeCandidate:
     return ScopeCandidate(
         key=f"{KIND_COMBINED}/{definition.key}",
@@ -179,7 +185,9 @@ def _sunspec_point_is_noise(model_id: int, point: SunSpecPoint) -> bool:
     return not point.name
 
 
-def _sunspec_candidate(model_id: int, point: SunSpecPoint, curated: bool) -> ScopeCandidate:
+def _sunspec_candidate(
+    model_id: int, point: SunSpecPoint, curated: bool
+) -> ScopeCandidate:
     return ScopeCandidate(
         key=entity_scope.sunspec_candidate_key(model_id, point.key),
         curated_default=curated,
@@ -197,6 +205,7 @@ def _mppt_candidate(module_index: int, point: SunSpecPoint) -> ScopeCandidate:
 
 
 # ── The plan ────────────────────────────────────────────────────────────────
+
 
 def plan(runtime: Any) -> list[PlannedEntity]:
     """Every entity this runtime could produce, before the scope filter."""
@@ -263,7 +272,9 @@ def plan(runtime: Any) -> list[PlannedEntity]:
         for point in model.points:
             if point.key in covered:
                 continue
-            curated = model.enabled_default and point.enabled_default and bool(point.name)
+            curated = (
+                model.enabled_default and point.enabled_default and bool(point.name)
+            )
             planned.append(
                 PlannedEntity(
                     platform=PLATFORM_SENSOR,

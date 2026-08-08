@@ -29,6 +29,7 @@ This class mirrors HA's ModbusHub: one client, one lock, every request
 serialised. It also adopts HA's connection parameters (explicit timeout and
 retries) instead of relying on pymodbus defaults.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -90,7 +91,7 @@ class ModbusHub:
                 result = await self._client.read_holding_registers(
                     address, count=count, device_id=self.unit_id
                 )
-            except (ModbusException, ConnectionError, asyncio.TimeoutError) as err:
+            except (TimeoutError, ModbusException, ConnectionError) as err:
                 _LOGGER.debug("Read %s (count=%s) failed: %s", address, count, err)
                 return None
         if result.isError() or not getattr(result, "registers", None):

@@ -3,6 +3,7 @@
 Only created when Modbus is available - without a write path both would be
 permanently useless. See entity_plan.py for the availability rules.
 """
+
 from __future__ import annotations
 
 from homeassistant.components.number import NumberEntity, NumberMode
@@ -13,6 +14,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import const, entity_plan
 from .device import build_device_info
+from .entity_names import NAME_FEEDIN_THRESHOLD, NAME_MANUAL_LIMIT
 from .sensor import unique_id_of
 
 
@@ -26,7 +28,9 @@ async def async_setup_entry(
         "manual_setpoint": ManualSetpointNumber,
     }
     entities = []
-    for planned, enabled in entity_plan.for_platform(runtime, entity_plan.PLATFORM_NUMBER):
+    for planned, enabled in entity_plan.for_platform(
+        runtime, entity_plan.PLATFORM_NUMBER
+    ):
         factory = factories.get(planned.definition)
         if factory is not None:
             entities.append(factory(runtime, entry, enabled))
@@ -49,7 +53,7 @@ class FeedinLimitNumber(NumberEntity, RestoreEntity):
     """Feed-in threshold in %, changeable live without reloading."""
 
     _attr_has_entity_name = True
-    _attr_name = "Einspeisegrenze (Schwelle)"
+    _attr_name = NAME_FEEDIN_THRESHOLD
     _attr_native_min_value = 0
     _attr_native_max_value = 100
     _attr_native_step = 1
@@ -89,7 +93,7 @@ class ManualSetpointNumber(NumberEntity):
     """Manual override of the inverter limit (only while regulation is off)."""
 
     _attr_has_entity_name = True
-    _attr_name = "WR-Limit (manuell)"
+    _attr_name = NAME_MANUAL_LIMIT
     _attr_native_min_value = 0
     _attr_native_max_value = 100
     _attr_native_step = 1

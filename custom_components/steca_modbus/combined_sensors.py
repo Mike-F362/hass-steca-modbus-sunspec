@@ -14,6 +14,7 @@ Nicht überlappende Werte bleiben eigenständige Sensoren:
 - nur SunSpec: Innen-/Kühlkörpertemperatur, Ereignis-Bitfelder,
   Typenschilddaten (Modell 120), Common-Block (Modell 1)
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -89,14 +90,26 @@ def _ac(
 
 COMBINED_SENSORS: tuple[CombinedSensorDef, ...] = (
     # ── Leistung ─────────────────────────────────────────────────────────
-    _ac("ac_power", "WR Ausgangsleistung AC", "W", "P"),
-    _ac("ac_va", "AC-Scheinleistung", "VA", "S", ("VA", "apparent_power"),
-        enabled_default=False),
-    _ac("ac_var", "AC-Blindleistung", "VAr", "Q", ("var", "reactive_power"),
-        enabled_default=False),
+    _ac("ac_power", "AC output power", "W", "P"),
+    _ac(
+        "ac_va",
+        "AC apparent power",
+        "VA",
+        "S",
+        ("VA", "apparent_power"),
+        enabled_default=False,
+    ),
+    _ac(
+        "ac_var",
+        "AC reactive power",
+        "VAr",
+        "Q",
+        ("var", "reactive_power"),
+        enabled_default=False,
+    ),
     CombinedSensorDef(
         key="dc_power",
-        name="DC-Eingangsleistung",
+        name="DC input power",
         unit="W",
         device_class="power",
         sunspec_model=103,
@@ -104,10 +117,10 @@ COMBINED_SENSORS: tuple[CombinedSensorDef, ...] = (
         api_key=_q(MODULE_LOCAL, "Dc_P"),
     ),
     # ── Netzgrößen ───────────────────────────────────────────────────────
-    _ac("frequency", "Netzfrequenz", "Hz", "Frequency", ("Hz", "frequency")),
+    _ac("frequency", "Grid frequency", "Hz", "Frequency", ("Hz", "frequency")),
     CombinedSensorDef(
         key="power_factor",
-        name="Leistungsfaktor (cos phi)",
+        name="Power factor (cos phi)",
         device_class="power_factor",
         enabled_default=False,
         sunspec_model=103,
@@ -116,16 +129,16 @@ COMBINED_SENSORS: tuple[CombinedSensorDef, ...] = (
         precision=3,
     ),
     # ── Spannungen / Ströme je Phase ─────────────────────────────────────
-    _ac("voltage_l1", "AC-Spannung L1", "PhVphA", "L1_U", _V, enabled_default=False),
-    _ac("voltage_l2", "AC-Spannung L2", "PhVphB", "L2_U", _V, enabled_default=False),
-    _ac("voltage_l3", "AC-Spannung L3", "PhVphC", "L3_U", _V, enabled_default=False),
-    _ac("current_l1", "AC-Strom L1", "AphA", "L1_I", _A, enabled_default=False),
-    _ac("current_l2", "AC-Strom L2", "AphB", "L2_I", _A, enabled_default=False),
-    _ac("current_l3", "AC-Strom L3", "AphC", "L3_I", _A, enabled_default=False),
+    _ac("voltage_l1", "AC voltage L1", "PhVphA", "L1_U", _V, enabled_default=False),
+    _ac("voltage_l2", "AC voltage L2", "PhVphB", "L2_U", _V, enabled_default=False),
+    _ac("voltage_l3", "AC voltage L3", "PhVphC", "L3_U", _V, enabled_default=False),
+    _ac("current_l1", "AC current L1", "AphA", "L1_I", _A, enabled_default=False),
+    _ac("current_l2", "AC current L2", "AphB", "L2_I", _A, enabled_default=False),
+    _ac("current_l3", "AC current L3", "AphC", "L3_I", _A, enabled_default=False),
     # ── Gesamtertrag: beide Quellen liefern Wh, angezeigt wird kWh ───────
     CombinedSensorDef(
         key="yield_total",
-        name="Gesamtertrag",
+        name="Total yield",
         unit="kWh",
         device_class="energy",
         state_class="total_increasing",
@@ -139,12 +152,12 @@ COMBINED_SENSORS: tuple[CombinedSensorDef, ...] = (
 )
 
 
-def _dc_string(nummer: int, tracker_index: int, api_module: str):
+def _dc_string(number: int, tracker_index: int, api_module: str):
     """DC-String: SunSpec-Modell 160 (Tracker) vs. Web-API devices:local:pvN."""
     return (
         CombinedSensorDef(
-            key=f"dc{nummer}_power",
-            name=f"DC{nummer} Leistung",
+            key=f"dc{number}_power",
+            name=f"DC{number} power",
             unit="W",
             device_class="power",
             sunspec_model=160,
@@ -153,8 +166,8 @@ def _dc_string(nummer: int, tracker_index: int, api_module: str):
             api_key=_q(api_module, "P"),
         ),
         CombinedSensorDef(
-            key=f"dc{nummer}_voltage",
-            name=f"DC{nummer} Spannung",
+            key=f"dc{number}_voltage",
+            name=f"DC{number} voltage",
             unit="V",
             device_class="voltage",
             sunspec_model=160,
@@ -163,8 +176,8 @@ def _dc_string(nummer: int, tracker_index: int, api_module: str):
             api_key=_q(api_module, "U"),
         ),
         CombinedSensorDef(
-            key=f"dc{nummer}_current",
-            name=f"DC{nummer} Strom",
+            key=f"dc{number}_current",
+            name=f"DC{number} current",
             unit="A",
             device_class="current",
             sunspec_model=160,
@@ -175,8 +188,8 @@ def _dc_string(nummer: int, tracker_index: int, api_module: str):
     )
 
 
-COMBINED_SENSORS = COMBINED_SENSORS + _dc_string(1, 0, MODULE_PV1) + _dc_string(
-    2, 1, MODULE_PV2
+COMBINED_SENSORS = (
+    COMBINED_SENSORS + _dc_string(1, 0, MODULE_PV1) + _dc_string(2, 1, MODULE_PV2)
 )
 
 # Web-API-Schlüssel, die von einem kombinierten Sensor bereits abgedeckt sind

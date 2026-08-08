@@ -20,6 +20,7 @@ enum states must be one of the declared options, numeric device classes must
 be numbers, and anything else becomes None ("unknown") with the undecoded
 value kept in the `rohwert` attribute so the case stays diagnosable.
 """
+
 from __future__ import annotations
 
 from typing import Any
@@ -41,13 +42,28 @@ from . import const, entity_plan
 from .api_sensors import ApiSensorDef
 from .combined_sensors import CombinedSensorDef
 from .device import build_device_info
+from .entity_names import (
+    FALLBACK_REGISTER,
+    NAME_APPLIED_LIMIT,
+    NAME_AVAILABLE_IDS,
+    NAME_REGULATION_STATUS,
+    NAME_TARGET_EXPORT,
+    TRACKER_SUFFIX,
+)
 from .modbus_reader import RAW_KEY
 from .sunspec_models import SunSpecPoint
 
 # Device-class strings that describe an instantaneous measurement.
 _MEASUREMENT_DEVICE_CLASSES = {
-    "power", "current", "voltage", "frequency", "temperature",
-    "apparent_power", "reactive_power", "power_factor", "battery",
+    "power",
+    "current",
+    "voltage",
+    "frequency",
+    "temperature",
+    "apparent_power",
+    "reactive_power",
+    "power_factor",
+    "battery",
 }
 _TOTAL_INCREASING_DEVICE_CLASSES = {"energy"}
 
@@ -62,7 +78,9 @@ async def async_setup_entry(
     runtime = hass.data[const.DOMAIN][entry.entry_id]
 
     entities: list[SensorEntity] = []
-    for planned, enabled in entity_plan.for_platform(runtime, entity_plan.PLATFORM_SENSOR):
+    for planned, enabled in entity_plan.for_platform(
+        runtime, entity_plan.PLATFORM_SENSOR
+    ):
         entity = _build(runtime, entry, planned, enabled)
         if entity is not None:
             entities.append(entity)
@@ -116,6 +134,7 @@ def _build(runtime, entry: ConfigEntry, planned, enabled: bool) -> SensorEntity 
 
 
 # ── Helpers ─────────────────────────────────────────────────────────────────
+
 
 def _device_info(runtime, entry: ConfigEntry) -> DeviceInfo:
     coordinator = getattr(runtime, "coordinator", None)
@@ -216,6 +235,7 @@ class _SafeStateMixin:
 
 # ── Base class with access to both coordinators ─────────────────────────────
 
+
 class _StecaSensorBase(_SafeStateMixin, CoordinatorEntity, SensorEntity):
     """Attached to one coordinator, but able to read both.
 
@@ -284,6 +304,7 @@ class _StecaSensorBase(_SafeStateMixin, CoordinatorEntity, SensorEntity):
 
 # ── Combined sensor (Modbus takes precedence) ───────────────────────────────
 
+
 class CombinedSensor(_StecaSensorBase):
     """One measurement from two sources - SunSpec first, web API as fallback."""
 
@@ -299,7 +320,9 @@ class CombinedSensor(_StecaSensorBase):
     ) -> None:
         # The primary coordinator is the one whose source wins and exists.
         sunspec = getattr(runtime, "sunspec_coordinator", None)
-        primary = sunspec if hat_sunspec and sunspec is not None else runtime.coordinator
+        primary = (
+            sunspec if hat_sunspec and sunspec is not None else runtime.coordinator
+        )
         super().__init__(runtime, entry, primary)
         self._def = definition
         self._hat_sunspec = hat_sunspec
@@ -368,6 +391,7 @@ class CombinedSensor(_StecaSensorBase):
 
 # ── Web-API-only sensor ─────────────────────────────────────────────────────
 
+
 class ApiSensor(_StecaSensorBase):
     """Sensor for one web API process datum."""
 
@@ -414,6 +438,7 @@ class ApiSensor(_StecaSensorBase):
 
 # ── Regulation and diagnostic sensors ───────────────────────────────────────
 
+
 class ModbusSetpointSensor(_StecaSensorBase):
     """Active inverter limit in percent.
 
@@ -427,7 +452,7 @@ class ModbusSetpointSensor(_StecaSensorBase):
     or has not delivered yet.
     """
 
-    _attr_name = "WR-Limit (Modbus gesetzt)"
+    _attr_name = NAME_APPLIED_LIMIT
     _attr_native_unit_of_measurement = "%"
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_icon = "mdi:transmission-tower-export"
@@ -478,7 +503,7 @@ class ModbusSetpointSensor(_StecaSensorBase):
 class TargetExportSensor(_StecaSensorBase):
     """Calculated feed-in target in watts."""
 
-    _attr_name = "Ziel-Einspeisegrenze"
+    _attr_name = NAME_TARGET_EXPORT
     _attr_native_unit_of_measurement = UnitOfPower.WATT
     _attr_device_class = SensorDeviceClass.POWER
     _attr_state_class = SensorStateClass.MEASUREMENT
@@ -504,7 +529,7 @@ class TargetExportSensor(_StecaSensorBase):
 class RegulationStatusSensor(_StecaSensorBase):
     """Shows what the controller decided in its last cycle."""
 
-    _attr_name = "Regelungs-Status"
+    _attr_name = NAME_REGULATION_STATUS
     _attr_icon = "mdi:information-outline"
 
     def __init__(self, runtime, entry: ConfigEntry, enabled: bool = True) -> None:
@@ -545,7 +570,9 @@ class RegulationStatusSensor(_StecaSensorBase):
         attrs["schreibfehler_in_folge"] = getattr(controller, "write_failures", 0)
         attrs["schreiben_moeglich"] = not getattr(controller, "write_blocked", False)
         if writer is not None:
-            attrs["schreibstrategie"] = getattr(writer, "strategy", None) or "noch nicht ermittelt"
+            attrs["schreibstrategie"] = (
+                getattr(writer, "strategy", None) or "noch nicht ermittelt"
+            )
         return attrs
 
 
@@ -557,7 +584,7 @@ class AvailableIdsSensor(_StecaSensorBase):
     options flow expects in the "AC power ID" field.
     """
 
-    _attr_name = "Verfügbare Prozessdaten-IDs"
+    _attr_name = NAME_AVAILABLE_IDS
     _attr_icon = "mdi:format-list-bulleted"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
@@ -613,6 +640,7 @@ _CONTROL_SENSORS = {
 
 # ── SunSpec-only entities ───────────────────────────────────────────────────
 
+
 class SunSpecPointSensor(_StecaSensorBase):
     """Sensor for a SunSpec register field (models 1/103/120/160/802)."""
 
@@ -632,7 +660,7 @@ class SunSpecPointSensor(_StecaSensorBase):
         # Scale-factor and padding points have no display name; in the
         # verbose scope they still become entities, so fall back to the
         # register key rather than producing a nameless entity.
-        self._attr_name = point.name or f"Register {point.key}"
+        self._attr_name = point.name or FALLBACK_REGISTER.format(key=point.key)
         self._attr_unique_id = f"{entry.entry_id}_sunspec_{model_id}_{point.key}"
         self._attr_native_unit_of_measurement = point.unit
         self._attr_device_class = _device_class(point.device_class, point.symbols)
@@ -681,8 +709,10 @@ class SunSpecMpptSensor(_StecaSensorBase):
         self._point = point
         self._module_index = module_index
         name = point.name or f"Register {point.key}"
-        self._attr_name = f"{name} Tracker {module_index + 1}"
-        self._attr_unique_id = f"{entry.entry_id}_sunspec_160_{module_index}_{point.key}"
+        self._attr_name = TRACKER_SUFFIX.format(name=name, index=module_index + 1)
+        self._attr_unique_id = (
+            f"{entry.entry_id}_sunspec_160_{module_index}_{point.key}"
+        )
         self._attr_native_unit_of_measurement = point.unit
         self._attr_device_class = _device_class(point.device_class, point.symbols)
         self._attr_state_class = _state_class_fuer_point(point)

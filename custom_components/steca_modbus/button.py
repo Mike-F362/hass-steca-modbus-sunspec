@@ -5,6 +5,7 @@ readers redo their discovery, the platforms rebuild their entity lists from
 the fresh result, and entities that disappeared are removed from the entity
 registry (see __init__._prune_stale_entities).
 """
+
 from __future__ import annotations
 
 from homeassistant.components.button import ButtonEntity
@@ -15,6 +16,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import const, entity_plan
 from .device import build_device_info
+from .entity_names import NAME_REDISCOVER
 from .sensor import unique_id_of
 
 
@@ -40,7 +42,7 @@ class RediscoverButton(ButtonEntity):
     """Re-runs source detection for this config entry."""
 
     _attr_has_entity_name = True
-    _attr_name = "Erkennung erneut ausführen"
+    _attr_name = NAME_REDISCOVER
     _attr_icon = "mdi:refresh"
     _attr_entity_category = EntityCategory.CONFIG
 

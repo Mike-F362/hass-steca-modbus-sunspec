@@ -2,6 +2,7 @@
 
 Only created when Modbus is available - see entity_plan.py.
 """
+
 from __future__ import annotations
 
 import logging
@@ -14,6 +15,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import const, entity_plan
 from .device import build_device_info
+from .entity_names import NAME_REGULATION_SWITCH
 from .sensor import unique_id_of
 
 _LOGGER = logging.getLogger(__name__)
@@ -51,7 +53,7 @@ class RegulationSwitch(SwitchEntity, RestoreEntity):
     """
 
     _attr_has_entity_name = True
-    _attr_name = "Dynamische Einspeiseregelung"
+    _attr_name = NAME_REGULATION_SWITCH
     _attr_icon = "mdi:solar-power"
 
     def __init__(self, runtime, entry: ConfigEntry, enabled: bool = True) -> None:
@@ -86,7 +88,7 @@ class RegulationSwitch(SwitchEntity, RestoreEntity):
         self._control.regulation_enabled = False
         try:
             await self._control.async_disable_regulation()
-        except Exception as err:  # noqa: BLE001
+        except Exception as err:
             _LOGGER.warning(
                 "Could not push the 'regulation off' state to the inverter at "
                 "startup (%s). Regulation stays disabled in Home Assistant; "
@@ -107,7 +109,7 @@ class RegulationSwitch(SwitchEntity, RestoreEntity):
         self.async_write_ha_state()
         try:
             await self._control.async_disable_regulation()
-        except Exception as err:  # noqa: BLE001
+        except Exception as err:
             _LOGGER.error(
                 "Could not reset curtailment on the inverter (%s). Careful: a "
                 "previously written limit may still be active on the device.",

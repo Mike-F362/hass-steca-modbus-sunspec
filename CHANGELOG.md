@@ -1,0 +1,123 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+Several entries record a diagnosis that later turned out to be wrong. They are
+kept deliberately: the wrong turns explain why the code looks the way it does,
+and they are a reminder of how easily a plausible story survives without
+evidence from the device.
+
+## [1.9.1] - 2026-08-03
+
+### Added
+- Discovery results are now cumulative and stored on the config entry. The
+  device does not advertise every process datum on every run - `scb:event/ErrMc`
+  only appears once an error has occurred - so filtering against a single run
+  made such entities disappear and the registry cleanup then deleted them.
+- `entity_names.py` collects the display names of the entities the integration
+  invents itself, instead of scattering literals across the platform files.
+- `ruff.toml` with a rule set close to Home Assistant Core's own.
+- Repository scaffolding for public use: MIT licence, `hacs.json`, English
+  README, this changelog, GitHub Actions running ruff, pytest, hassfest and the
+  HACS validator, plus an issue template that asks for the probe output.
+
+### Changed
+- All 264 entity display names are English.
+- Log messages, exception texts and the regulation status strings are English;
+  the status strings are entity states, so they had to move with the rest.
+- `ruff check` and `ruff format` are clean across `custom_components/`.
+
+## [1.9.0] - 2026-08-03
+
+### Fixed
+- **Curtailment never worked.** The device refuses any write to `WMaxLimPct`
+  (40217) while `WMaxLim_Ena` (40221) is 0, answering with ILLEGAL DATA
+  ADDRESS. The integration wrote the setpoint first and the enable flag
+  second - the wrong way round. Verified with `test_scripts/probe_write.py`.
+- Switching off now writes 100 % *while still enabled*, then clears the flag,
+  and reads the enable register first because writing the percentage on an
+  already-disabled device is refused.
+- The applied limit is read from the web API (`LimitEvuRel`); register 40217 is
+  write-only and cannot be read back.
+
+### Removed
+- The FC16 fallback and the whole write-strategy probing apparatus. Write
+  Multiple Registers is rejected on these addresses regardless of ordering.
+- The pydevd debugger hook. PyCharm 2026.1 gained a debugpy-based engine
+  (*Settings | Python | Debugger | Debugger mode*) plus an *Attach to DAP* run
+  configuration, so the IDE and the container speak the same protocol.
+
+## [1.8.3] - 2026-08-03
+
+### Fixed
+- A rejected write latched the path as unsupported after the *first* failure,
+  which also stopped all further Modbus traffic - so the rejection could never
+  be observed in a log. Latching now needs three consecutive failures, every
+  attempt is reported with its Modbus exception code, and `reset()` allows a
+  retry.
+
+## [1.8.2] - 2026-08-03
+
+### Changed
+- Reader and writer share one Modbus connection behind a single lock, the same
+  shape Home Assistant's own hub uses. **This was based on a wrong diagnosis** -
+  the writes failed because of the ordering, not the extra connection. The
+  change is still correct and was kept.
+
+## [1.8.1] - 2026-08-03
+
+### Changed
+- Failed limit writes back off exponentially (30 s to 15 min) instead of
+  retrying every control cycle with a full traceback each time.
+- The status sensor no longer announces a limit that was never written.
+
+## [1.8.0] - 2026-08-03
+
+### Added
+- Both read sources are independently optional. Without Modbus no write
+  entities are created at all, rather than leaving entities that can never
+  work.
+- Selectable entity scope: `minimal`, `default`, `all`, `verbose`.
+- `steca_modbus.rediscover` service and a button entity to re-run discovery
+  without removing the config entry.
+
+### Fixed
+- Enabling a disabled entity could kill it at runtime: unmapped SunSpec enum
+  values were passed through unchanged and Home Assistant rejects a state that
+  is not in `options`. States are now coerced against `device_class` and
+  `options`, with the undecoded value kept in an attribute.
+
+### Changed
+- **Breaking:** config schema version 2, no migration. Remove the integration
+  and add it again.
+
+## [1.7.0] - 2026-08-02
+
+### Added
+- Full web API catalogue: energy per string and period, grid feed-in, home
+  consumption by source, autarky, own-consumption rate, CO2, phase values,
+  update and portal status.
+- Combined sensors for values available from both sources, Modbus preferred,
+  normalised to the same unit.
+- Separate polling intervals for Modbus (10 s) and the web API (30 s).
+
+## [1.6.0] - 2026-08-02
+
+### Fixed
+- **`sensor.*_wr_ausgangsleistung_ac` was permanently unknown.** The AC power
+  lives in module `devices:local:ac`, but only `devices:local` was searched.
+  Discovery, the candidate list and the cyclic fetch are now module-qualified
+  (`module/id`).
+
+### Added
+- Merged the regulation and test work with the SunSpec register work from the
+  parallel branch.
+
+## [1.5.0 and earlier]
+
+Pre-repository development: SunSpec model definitions (1, 103, 120, 160, 802),
+the register scanner, the proportional controller, the feed-in threshold as a
+live-adjustable entity, and the unit test suite. See the git history for
+detail.

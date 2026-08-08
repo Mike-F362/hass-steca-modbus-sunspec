@@ -1,0 +1,67 @@
+name: Bug report
+description: Something does not work as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please enable debug logging before reporting. In `configuration.yaml`:
+
+        ```yaml
+        logger:
+          default: warning
+          logs:
+            custom_components.steca_modbus: debug
+            pymodbus: debug
+        ```
+  - type: input
+    id: version
+    attributes:
+      label: Integration version
+      placeholder: "1.9.0"
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      placeholder: "2026.1.0"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Inverter model
+      placeholder: "Steca coolcept-flex 7013 / Kostal Plenticore"
+    validations:
+      required: true
+  - type: dropdown
+    id: sources
+    attributes:
+      label: Which sources are configured?
+      options:
+        - Modbus and web API
+        - Modbus only
+        - Web API only
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log output
+      render: text
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Available process data IDs
+      description: >
+        Enable the diagnostic sensor "Available process data IDs" and paste its
+        attributes here. For Modbus problems, the output of
+        `test_scripts/probe_write.py` is the most useful thing you can attach.
+      render: text

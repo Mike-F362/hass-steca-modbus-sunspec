@@ -9,6 +9,22 @@ kept deliberately: the wrong turns explain why the code looks the way it does,
 and they are a reminder of how easily a plausible story survives without
 evidence from the device.
 
+## [1.9.2] - 2026-08-08
+
+### Changed
+- Every docstring and code comment is English, in `custom_components/`,
+  `tests/` and `tests_integration/`. The German test names are kept for now:
+  renaming them would obscure the regression history without changing behaviour.
+- Extra state attributes use English keys (`source`, `priority`, `value_modbus`,
+  `value_web_api`, `raw_value`, ...). These are visible in the UI and in
+  templates, so **templates or dashboards referring to the old German keys need
+  updating**.
+- Repository URLs point at `Mike-F362/hass-steca-modbus-sunspec`.
+- `ruff check .` is clean for the whole repository, not just
+  `custom_components/`. `test_scripts/` is excluded: those are ad-hoc probes run
+  by hand against the real inverter.
+- `tests_integration/test_regelung.py` renamed to `test_regulation.py`.
+
 ## [1.9.1] - 2026-08-03
 
 ### Added

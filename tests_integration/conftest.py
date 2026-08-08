@@ -1,16 +1,17 @@
-"""Setup für echte Home-Assistant-Integrationstests.
+"""Setup for real Home Assistant integration tests.
 
-Nutzt pytest-homeassistant-custom-component: startet eine echte HA-Instanz
-im Speicher, lädt die Integration über den normalen Config-Flow und prüft,
-dass Entities korrekt angelegt werden.
+Uses pytest-homeassistant-custom-component: boots a real in-memory HA
+instance, loads the integration through the regular config flow and checks
+that entities are created correctly.
 
-Ausführen:
+Run with:
     python -m venv .venv-ha
     .venv-ha/bin/pip install -r requirements-test-ha.txt
     .venv-ha/bin/pytest tests_integration/ -v
 """
-import sys
+
 from pathlib import Path
+import sys
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -19,28 +20,24 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 
-def _ha_zu_alt() -> str | None:
-    """Prüft, ob die installierte HA-Testversion zu alt ist.
+def _ha_too_old() -> str | None:
+    """Check whether the installed HA test version is too old.
 
-    Die Integration nutzt `DeviceInfo` aus `homeassistant.helpers.
-    device_registry` (dorthin verschoben in HA 2023.8) und das Feld
-    `serial_number`. Auf älteren HA-Versionen scheitern ALLE Plattformen mit
-    "Platform not found: cannot import name 'DeviceInfo'" – das sieht nach
-    einem Fehler der Integration aus, ist aber nur eine zu alte
-    Testumgebung.
+    The integration uses `DeviceInfo` from `homeassistant.helpers.
+    device_registry` (moved there in HA 2023.8) and its `serial_number`
+    field. On older HA versions EVERY platform fails with
+    "Platform not found: cannot import name 'DeviceInfo'", which looks like
+    a bug in the integration but is only an outdated test environment.
 
-    Typische Ursache: Python < 3.12. Neuere Home-Assistant-Versionen lassen
-    sich nur dort installieren; unter Python 3.10 endet pip bei HA 2023.7.3.
+    Typical cause: Python < 3.12. Newer Home Assistant versions can only be
+    installed there; on Python 3.10 pip stops at HA 2023.7.3.
 
-    Gibt den Grund zurück, oder None wenn alles passt.
+    Returns the reason, or None if everything is fine.
     """
     try:
         from homeassistant.const import __version__ as ha_version
     except ImportError:
-        return (
-            "Home Assistant ist nicht installiert – "
-            "siehe requirements-test-ha.txt."
-        )
+        return "Home Assistant is not installed - see requirements-test-ha.txt."
 
     py = f"{sys.version_info.major}.{sys.version_info.minor}"
 
@@ -48,45 +45,44 @@ def _ha_zu_alt() -> str | None:
         from homeassistant.helpers.device_registry import DeviceInfo
     except ImportError:
         return (
-            f"Home Assistant {ha_version} ist zu alt (DeviceInfo liegt noch "
-            f"nicht in helpers.device_registry, verschoben in HA 2023.8). "
-            f"Bitte Python >= 3.12 und ein aktuelles Home Assistant nutzen – "
-            f"unter Python {py} installiert pip maximal HA 2023.7.3. "
-            f"Die Unit-Tests unter tests/ laufen davon unabhängig."
+            f"Home Assistant {ha_version} is too old (DeviceInfo is not yet "
+            f"in helpers.device_registry, moved there in HA 2023.8). "
+            f"Please use Python >= 3.12 and a current Home Assistant - "
+            f"on Python {py} pip installs at most HA 2023.7.3. "
+            f"The unit tests under tests/ run independently of this."
         )
 
     if "serial_number" not in getattr(DeviceInfo, "__annotations__", {}):
         return (
-            f"Home Assistant {ha_version} kennt DeviceInfo.serial_number noch "
-            f"nicht. Bitte ein aktuelles Home Assistant nutzen (Python >= 3.12)."
+            f"Home Assistant {ha_version} does not know "
+            f"DeviceInfo.serial_number yet. Please use a current Home "
+            f"Assistant (Python >= 3.12)."
         )
 
     return None
 
 
-_GRUND = _ha_zu_alt()
+_SKIP_REASON = _ha_too_old()
 
-if _GRUND:
-    # Sammeln komplett überspringen – sonst laufen alle Tests in irreführende
-    # Folgefehler, die wie Defekte der Integration aussehen.
+if _SKIP_REASON:
+    # Skip collection entirely - otherwise every test fails with misleading
+    # follow-up errors that look like defects in the integration.
     collect_ignore_glob = ["test_*.py"]
 
     def pytest_report_header(config):
-        return f"tests_integration/ ÜBERSPRUNGEN: {_GRUND}"
+        return f"tests_integration/ SKIPPED: {_SKIP_REASON}"
 
 
 def _link_component_into_phcc():
-    """Verlinkt die Integration in das Test-Config-Verzeichnis von PHCC.
+    """Link the integration into PHCC's test config directory.
 
     pytest-homeassistant-custom-component benutzt ein eigenes
     `testing_config/custom_components/`-Verzeichnis als HA-Config-Dir.
-    Damit HA unsere Integration findet, wird sie dort hineingelinkt.
+    HA only finds our integration once it is linked in there.
     """
     import pytest_homeassistant_custom_component as phcc
 
-    target_dir = (
-        Path(phcc.__file__).parent / "testing_config" / "custom_components"
-    )
+    target_dir = Path(phcc.__file__).parent / "testing_config" / "custom_components"
     target_dir.mkdir(parents=True, exist_ok=True)
     link = target_dir / "steca_modbus"
     source = ROOT / "custom_components" / "steca_modbus"
@@ -108,7 +104,7 @@ def auto_enable_custom_integrations(enable_custom_integrations):
 
 @pytest.fixture
 def mock_api():
-    """Ersetzt die pykoplenti Web-API durch einen Fake mit realistischen Werten."""
+    """Replace the pykoplenti web API with a fake carrying realistic values."""
     with patch(
         "custom_components.steca_modbus.KostalApiReader", autospec=True
     ) as mock_cls:
@@ -119,8 +115,8 @@ def mock_api():
             "api_version": "0.2.0",
         }
         instance.nominal_power_w = 7000.0
-        # Modul-qualifiziert, wie das echte Geraet es liefert (siehe
-        # Diagnosedaten): die AC-Leistung liegt in devices:local:ac.
+        # Module-qualified, the way the real device reports it (see the
+        # diagnostics): AC power lives in devices:local:ac.
         instance.available_ids = [
             "devices:local/Dc_P",
             "devices:local/Grid_P",
@@ -137,7 +133,7 @@ def mock_api():
         instance._ac_power_id = "P"
         instance.ac_power_source = "devices:local:ac/P"
 
-        # Sensorkatalog, gefiltert auf das, was dieses Fake-Gerät meldet
+        # Sensor catalogue, filtered to what this fake device reports
         from custom_components.steca_modbus.api_sensors import matching_definitions
 
         instance.sensor_defs = matching_definitions(instance.available_by_module)
@@ -167,7 +163,7 @@ def mock_api():
 
 @pytest.fixture
 def mock_writer():
-    """Ersetzt den Modbus-Writer, damit keine echte Hardware nötig ist."""
+    """Replace the Modbus writer so no real hardware is required."""
     with patch(
         "custom_components.steca_modbus.ModbusWriter", autospec=True
     ) as mock_cls:
@@ -181,14 +177,15 @@ def mock_writer():
 
 @pytest.fixture(autouse=True)
 def mock_sunspec_reader():
-    """Ersetzt den SunSpec-Modbus-Reader.
+    """Replace the SunSpec Modbus reader.
 
-    Autouse, weil `async_setup_entry` den Registerscan immer startet. Ohne
-    Mock würde jeder Integrationstest in echte TCP-Timeouts laufen (der Scan
-    ist zwar fehlertolerant, aber langsam).
+    Autouse, because `async_setup_entry` always starts the register scan.
+    Without a
+    mock every integration test would run into real TCP timeouts (the scan
+    is fault tolerant, but slow).
 
-    Der Fake meldet die Modelle, die am echten Gerät gefunden wurden, und
-    liefert für Modell 103 einen AC-Leistungswert.
+    The fake reports the models found on the real device and provides an AC
+    power value for model 103.
     """
     with patch(
         "custom_components.steca_modbus.SunSpecReader", autospec=True
@@ -203,7 +200,7 @@ def mock_sunspec_reader():
 
 @pytest.fixture
 def mock_sunspec_reader_mit_modellen(mock_sunspec_reader):
-    """Variante, die die am echten Gerät gefundenen Modelle meldet."""
+    """Variant that reports the models found on the real device."""
     from custom_components.steca_modbus.modbus_reader import ModelLocation
 
     models = {
@@ -218,8 +215,11 @@ def mock_sunspec_reader_mit_modellen(mock_sunspec_reader):
     mock_sunspec_reader.async_read_all = AsyncMock(
         return_value={
             1: {
-                "Mn": "Steca", "Md": "coolcept-flex 7013",
-                "Vr": "01.29", "SN": "SN12345", "DA": 71,
+                "Mn": "Steca",
+                "Md": "coolcept-flex 7013",
+                "Vr": "01.29",
+                "SN": "SN12345",
+                "DA": 71,
             },
             103: {"W": 2288, "PhVphA": 231.6, "Hz": 50.01, "St": "MPPT"},
             120: {"WRtg": 7000},

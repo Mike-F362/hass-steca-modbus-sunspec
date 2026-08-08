@@ -11,11 +11,12 @@ identical traceback every ~12 seconds and the status sensor kept announcing
 behaviour: exponential backoff, one traceback, honest status text, and a
 permanent stop once the device says it cannot be written at all.
 """
+
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-import pytest
 from pymodbus.exceptions import ModbusException
+import pytest
 
 from custom_components.steca_modbus.feedin_controller import (
     _BACKOFF_MAX_S,
@@ -45,40 +46,41 @@ class FakeHass:
 class FakeControl:
     """Stand-in for LimitControl."""
 
-    def __init__(self, fehler=None):
+    def __init__(self, error=None):
         self.regulation_enabled = True
         self.current_setpoint_pct = 100.0
         self.writer = SimpleNamespace(strategy=None)
-        self._fehler = fehler
+        self._error = error
         self.async_set_limit = AsyncMock(side_effect=self._set_limit)
         self.calls = 0
 
     async def _set_limit(self, percent):
         self.calls += 1
-        if self._fehler is not None:
-            raise self._fehler
+        if self._error is not None:
+            raise self._error
         self.current_setpoint_pct = float(percent)
 
     def async_update_listeners(self):
         pass
 
 
-def make_controller(fehler=None, grid_value="-1000"):
+def make_controller(error=None, grid_value="-1000"):
     cfg = ControllerConfig(
         grid_sensor_entity_id="sensor.netz",
         invert_grid_sign=True,
         peak_power_wp=7000.0,
-        feedin_limit_percent=10.0,   # low threshold -> curtailment required
+        feedin_limit_percent=10.0,  # low threshold -> curtailment required
         deadband_w=50.0,
         gain=1.0,
         min_setpoint_percent=0,
         control_interval=10,
     )
-    control = FakeControl(fehler)
+    control = FakeControl(error)
     return FeedInController(FakeHass(grid_value), control, cfg), control
 
 
 # ── Backoff ──────────────────────────────────────────────────────────────────
+
 
 async def test_erster_fehler_setzt_backoff():
     controller, control = make_controller(ModbusException("exception_code=2"))
@@ -106,15 +108,15 @@ async def test_backoff_waechst_exponentiell():
     import time
 
     controller, _ = make_controller(ModbusException("nope"))
-    verzoegerungen = []
+    delays = []
     for _ in range(4):
         controller._retry_after = 0.0  # let the next attempt through
         await controller._run_cycle(force=True)
-        verzoegerungen.append(controller._retry_after - time.monotonic())
+        delays.append(controller._retry_after - time.monotonic())
 
-    assert verzoegerungen[0] == pytest.approx(_BACKOFF_START_S, abs=1)
-    assert verzoegerungen[1] > verzoegerungen[0]
-    assert verzoegerungen[2] > verzoegerungen[1]
+    assert delays[0] == pytest.approx(_BACKOFF_START_S, abs=1)
+    assert delays[1] > delays[0]
+    assert delays[2] > delays[1]
 
 
 async def test_backoff_ist_gedeckelt():
@@ -144,7 +146,7 @@ async def test_erfolg_setzt_fehlerzaehler_zurueck():
     await controller._run_cycle(force=True)
     assert controller.write_failures == 1
 
-    control._fehler = None
+    control._error = None
     controller._retry_after = 0.0
     await controller._run_cycle(force=True)
 
@@ -155,8 +157,9 @@ async def test_erfolg_setzt_fehlerzaehler_zurueck():
 
 # ── Permanent failure ────────────────────────────────────────────────────────
 
+
 async def test_write_not_supported_legt_regelung_still():
-    controller, control = make_controller(WriteNotSupported("stub model"))
+    controller, _control = make_controller(WriteNotSupported("stub model"))
     await controller._run_cycle(force=True)
 
     assert controller.write_blocked is True
@@ -176,6 +179,7 @@ async def test_nach_write_not_supported_keine_weiteren_versuche():
 
 # ── Honest status ────────────────────────────────────────────────────────────
 
+
 async def test_status_behauptet_kein_gesetztes_limit_bei_fehler():
     """The reason text must not read like the limit had been applied."""
     controller, control = make_controller(ModbusException("exception_code=2"))
@@ -188,7 +192,7 @@ async def test_status_behauptet_kein_gesetztes_limit_bei_fehler():
 
 
 async def test_erfolgreicher_zyklus_meldet_normalen_grund():
-    controller, control = make_controller(fehler=None)
+    controller, control = make_controller(error=None)
     await controller._run_cycle(force=True)
 
     assert control.calls == 1

@@ -1,9 +1,10 @@
-"""Import-Smoke-Tests für alle Module der Integration.
+"""Import smoke tests for every module of the integration.
 
-Fängt Fehler ab, die sonst erst beim Laden in Home Assistant auffallen:
+Catches errors that would otherwise only surface when HA loads the component:
 fehlende Imports, Tippfehler in Symbolnamen, kaputte Modulstruktur.
 Die eigentliche HA-Umgebung ist in conftest.py gestubbt.
 """
+
 import importlib
 
 import pytest
@@ -45,13 +46,13 @@ def test_sunspec_modelle_sind_vollstaendig():
     )
 
     assert set(SUNSPEC_MODELS) == {1, 103, 120, 160, 802}
-    # Modell 123 wird bewusst uebersprungen (nur schreibend via modbus_writer)
+    # Model 123 is skipped on purpose (write-only, via modbus_writer)
     assert 123 in SKIP_MODELS
     assert 123 not in SUNSPEC_MODELS
 
 
 def test_sunspec_offsets_passen_in_die_modelllaenge():
-    """Kein Punkt darf ueber das Ende seines Blocks hinausragen."""
+    """No point may reach beyond the end of its block."""
     from custom_components.steca_modbus.sunspec_models import SUNSPEC_MODELS
 
     for model in SUNSPEC_MODELS.values():
@@ -68,7 +69,7 @@ def test_sunspec_offsets_passen_in_die_modelllaenge():
 
 
 def test_sunspec_skalierungsfaktoren_existieren():
-    """Jeder referenzierte *_SF-Punkt muss im Modell auch definiert sein."""
+    """Every referenced *_SF point must also be defined in the model."""
     from custom_components.steca_modbus.sunspec_models import SUNSPEC_MODELS
 
     for model in SUNSPEC_MODELS.values():
@@ -90,13 +91,13 @@ def test_sunspec_skalierungsfaktoren_existieren():
 
 
 def test_ac_power_kandidaten_sind_modul_qualifiziert():
-    """Regression: Kandidaten muessen (Modul, ID)-Paare sein, keine nackten IDs."""
+    """Regression: candidates must be (module, id) pairs, not bare IDs."""
     from custom_components.steca_modbus.kostal_api import (
         AC_POWER_CANDIDATES,
         MODULE_AC,
     )
 
     assert all(isinstance(c, tuple) and len(c) == 2 for c in AC_POWER_CANDIDATES)
-    # Das AC-Modul muss abgedeckt sein – dort liegt die Leistung tatsaechlich
+    # The AC module must be covered - that is where the power actually lives
     assert any(mod == MODULE_AC for mod, _ in AC_POWER_CANDIDATES)
     assert AC_POWER_CANDIDATES[0] == (MODULE_AC, "P")

@@ -59,7 +59,7 @@
           "api_scan_interval": "Polling interval web API (seconds)",
           "ac_power_id": "AC power process data ID (empty = auto, format 'module/id')"
         },
-        "description": "Changing the scope takes effect after the automatic reload - the integration does not need to be set up again. Modbus/SunSpec polls fast (default 10 s), the web API much slower (default 30 s) - it is more expensive and mostly returns slow-moving statistics. On Steca/Kostal devices the AC output power lives in module 'devices:local:ac' (usually 'devices:local:ac/P' or 'devices:local:ac/InvOut_P') and is detected automatically. Only if that fails, pick the matching ID here. The dropdown lists every process data point reported by the device; the diagnostic sensor 'Verfügbare Prozessdaten-IDs' shows the same list including module mapping."
+        "description": "Changing the scope takes effect after the automatic reload - the integration does not need to be set up again. Modbus/SunSpec polls fast (default 10 s), the web API much slower (default 30 s) - it is more expensive and mostly returns slow-moving statistics. On Steca/Kostal devices the AC output power lives in module 'devices:local:ac' (usually 'devices:local:ac/P' or 'devices:local:ac/InvOut_P') and is detected automatically. Only if that fails, pick the matching ID here. The dropdown lists every process data point reported by the device; the diagnostic sensor 'Available process data IDs' shows the same list including module mapping."
       }
     }
   },

@@ -168,7 +168,7 @@ class ModbusWriter:
             return None
         return bool(result.registers[0])
 
-    async def _guarded(self, beschreibung: str, sequence) -> None:
+    async def _guarded(self, description: str, sequence) -> None:
         """Run a write sequence, counting failures and latching eventually."""
         if self._unsupported:
             raise WriteNotSupported(
@@ -181,20 +181,20 @@ class ModbusWriter:
             await sequence()
         except ModbusException as err:
             self._consecutive_failures += 1
-            bericht = "; ".join(self.last_attempts) or str(err)
+            report = "; ".join(self.last_attempts) or str(err)
             _LOGGER.warning(
                 "%s failed (attempt %s/%s), unit %s: %s",
-                beschreibung,
+                description,
                 self._consecutive_failures,
                 MAX_CONSECUTIVE_FAILURES,
                 self._unit_id,
-                bericht,
+                report,
             )
             if self._consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
                 self._unsupported = True
                 raise WriteNotSupported(
-                    f"{beschreibung} failed {self._consecutive_failures} times: "
-                    f"{bericht}. Run test_scripts/probe_write.py for a "
+                    f"{description} failed {self._consecutive_failures} times: "
+                    f"{report}. Run test_scripts/probe_write.py for a "
                     f"standalone report."
                 ) from err
             raise

@@ -3,6 +3,7 @@
 It owns the two pieces of state the device does not report back: the current
 setpoint (register 40217 always reads 0) and whether regulation is active.
 """
+
 from unittest.mock import AsyncMock
 
 import pytest
@@ -45,7 +46,7 @@ async def test_disable_setzt_auf_hundert_und_deaktiviert():
 
 
 async def test_enable_schreibt_nichts():
-    """Einschalten ist ein reiner Flag-Wechsel - der Regler übernimmt."""
+    """Switching on is a pure flag change - the controller takes over."""
     control, writer = make_control()
     control.regulation_enabled = False
     await control.async_enable_regulation()
@@ -81,7 +82,7 @@ async def test_close_schliesst_den_writer():
 
 
 async def test_regler_nutzt_die_limit_control():
-    """Der FeedInController schreibt über LimitControl, nicht über den Coordinator."""
+    """The FeedInController writes through LimitControl, not the coordinator."""
     from custom_components.steca_modbus.feedin_controller import (
         ControllerConfig,
         FeedInController,

@@ -1,8 +1,9 @@
-"""Tests der kombinierten Sensoren (Modbus-Vorrang, Web-API als Fallback).
+"""Tests for the combined sensors (Modbus first, web API as fallback).
 
-Deckt insbesondere den Sensor "WR Ausgangsleistung AC" ab, der ursprünglich
-dauerhaft "unbekannt" war.
+Covers in particular the "AC output power" sensor, which was permanently
+"unknown" originally.
 """
+
 from types import SimpleNamespace
 
 import pytest
@@ -48,8 +49,16 @@ class FakeEntry:
     data = {"host": "192.0.2.10"}
 
 
-def make_sensor(definition, *, api_data=None, sunspec_data=None,
-                hat_sunspec=True, hat_api=True, api=None, common=None):
+def make_sensor(
+    definition,
+    *,
+    api_data=None,
+    sunspec_data=None,
+    hat_sunspec=True,
+    hat_api=True,
+    api=None,
+    common=None,
+):
     runtime = SimpleNamespace(
         coordinator=FakeApiCoordinator(api_data, api),
         sunspec_coordinator=FakeSunSpecCoordinator(sunspec_data, common),
@@ -58,10 +67,11 @@ def make_sensor(definition, *, api_data=None, sunspec_data=None,
     return CombinedSensor(runtime, FakeEntry(), definition, hat_sunspec, hat_api)
 
 
-# ── Vorrang-Logik ────────────────────────────────────────────────────────────
+# -- Priority logic ----------------------------------------------------------
+
 
 def test_modbus_hat_vorrang_vor_web_api():
-    """Kernanforderung: liefern beide, gewinnt Modbus."""
+    """Core requirement: if both deliver, Modbus wins."""
     sensor = make_sensor(
         AC_POWER,
         api_data={"devices:local:ac/P": 3428.0},
@@ -69,9 +79,9 @@ def test_modbus_hat_vorrang_vor_web_api():
     )
     assert sensor.native_value == 3400
     attrs = sensor.extra_state_attributes
-    assert attrs["vorrang"] == "Modbus/SunSpec"
-    assert "SunSpec" in attrs["quelle"]
-    assert attrs["wert_web_api"] == 3428.0
+    assert attrs["priority"] == "Modbus/SunSpec"
+    assert "SunSpec" in attrs["source"]
+    assert attrs["value_web_api"] == 3428.0
 
 
 def test_web_api_faellt_ein_wenn_modbus_keinen_wert_hat():
@@ -81,11 +91,11 @@ def test_web_api_faellt_ein_wenn_modbus_keinen_wert_hat():
         sunspec_data={103: {"W": None}},
     )
     assert sensor.native_value == 3428.0
-    assert "Web-API" in sensor.extra_state_attributes["quelle"]
+    assert "Web API" in sensor.extra_state_attributes["source"]
 
 
 def test_web_api_faellt_ein_wenn_sunspec_modell_fehlt():
-    """Gerät ohne Modell 103 -> Web-API ist alleinige Quelle."""
+    """Device without model 103 -> the web API is the only source."""
     sensor = make_sensor(
         AC_POWER,
         api_data={"devices:local:ac/P": 3428.0},
@@ -100,24 +110,24 @@ def test_ohne_web_api_bleibt_modbus():
         AC_POWER, api_data={}, sunspec_data={103: {"W": 2288}}, hat_api=False
     )
     assert sensor.native_value == 2288
-    assert sensor.extra_state_attributes["wert_web_api"] is None
+    assert sensor.extra_state_attributes["value_web_api"] is None
 
 
 def test_beide_quellen_leer_ergibt_none():
     sensor = make_sensor(AC_POWER, api_data={}, sunspec_data={})
     assert sensor.native_value is None
-    assert sensor.extra_state_attributes["quelle"] == "keine Quelle verfügbar"
+    assert sensor.extra_state_attributes["source"] == "no source available"
 
 
 def test_nullwatt_loest_keinen_fallback_aus():
-    """0 W (Nacht) ist gueltig und darf nicht durch die Web-API ersetzt werden."""
+    """0 W (night) is valid and must not be replaced by the web API."""
     sensor = make_sensor(
         AC_POWER,
         api_data={"devices:local:ac/P": 3428.0},
         sunspec_data={103: {"W": 0}},
     )
     assert sensor.native_value == 0
-    assert "SunSpec" in sensor.extra_state_attributes["quelle"]
+    assert "SunSpec" in sensor.extra_state_attributes["source"]
 
 
 def test_leere_coordinator_daten_kein_absturz():
@@ -125,22 +135,23 @@ def test_leere_coordinator_daten_kein_absturz():
     assert sensor.native_value is None
 
 
-# ── Einheiten-Normierung ─────────────────────────────────────────────────────
+# -- Unit normalisation ------------------------------------------------------
+
 
 def test_gesamtertrag_beide_quellen_auf_kwh_normiert():
-    """SunSpec liefert Wh, die Statistik ebenfalls – angezeigt wird kWh."""
+    """SunSpec reports Wh, so does the statistic - kWh is displayed."""
     sensor = make_sensor(
         YIELD_TOTAL,
         api_data={"scb:statistic:EnergyFlow/Statistic:Yield:Total": 28550800.0},
         sunspec_data={103: {"WH": 28550800}},
     )
     assert sensor.native_value == pytest.approx(28550.8)
-    assert sensor.extra_state_attributes["wert_web_api"] == pytest.approx(28550.8)
+    assert sensor.extra_state_attributes["value_web_api"] == pytest.approx(28550.8)
     assert sensor._attr_native_unit_of_measurement == "kWh"
 
 
 def test_quellenwechsel_erzeugt_keinen_sprung():
-    """Beide Quellen müssen nach Normierung denselben Wert ergeben."""
+    """Both sources must yield the same value after normalisation."""
     sensor_modbus = make_sensor(
         YIELD_TOTAL,
         api_data={"scb:statistic:EnergyFlow/Statistic:Yield:Total": 5394600.0},
@@ -154,7 +165,8 @@ def test_quellenwechsel_erzeugt_keinen_sprung():
     assert sensor_modbus.native_value == sensor_api.native_value
 
 
-# ── MPPT-Wiederholbloecke ────────────────────────────────────────────────────
+# -- MPPT repeating blocks ---------------------------------------------------
+
 
 def test_dc_string_liest_aus_dem_richtigen_tracker():
     sensor = make_sensor(
@@ -162,7 +174,7 @@ def test_dc_string_liest_aus_dem_richtigen_tracker():
         api_data={"devices:local:pv1/U": 490.0},
         sunspec_data={160: {"_modules": [{"DCV": 488.0}, {"DCV": 543.0}]}},
     )
-    # dc1 -> Tracker-Index 0
+    # dc1 -> tracker index 0
     assert sensor.native_value == 488.0
 
 
@@ -175,13 +187,14 @@ def test_dc_string_faellt_zurueck_wenn_tracker_fehlt():
     assert sensor.native_value == 490.0
 
 
-# ── Katalog-Konsistenz ───────────────────────────────────────────────────────
+# -- Catalogue consistency ---------------------------------------------------
+
 
 def test_jeder_kombinierte_sensor_hat_zwei_quellen():
     for d in COMBINED_SENSORS:
-        assert d.sunspec_model is not None, f"{d.key}: keine SunSpec-Quelle"
-        assert d.sunspec_field, f"{d.key}: kein SunSpec-Feld"
-        assert d.api_key, f"{d.key}: kein Web-API-Schluessel"
+        assert d.sunspec_model is not None, f"{d.key}: no SunSpec source"
+        assert d.sunspec_field, f"{d.key}: no SunSpec field"
+        assert d.api_key, f"{d.key}: no web API key"
 
 
 def test_schluessel_sind_eindeutig():
@@ -195,11 +208,11 @@ def test_api_keys_sind_eindeutig():
 
 
 def test_belegte_sunspec_felder_werden_erfasst():
-    """Damit dieselben Werte nicht doppelt als reine SunSpec-Sensoren erscheinen."""
+    """So the same values do not appear twice as plain SunSpec sensors."""
     assert "W" in COVERED_SUNSPEC_FIELDS[103]
     assert "Hz" in COVERED_SUNSPEC_FIELDS[103]
     assert "DCV" in COVERED_SUNSPEC_FIELDS[160]
-    # Temperaturen gibt es nur in SunSpec -> duerfen NICHT belegt sein
+    # Temperatures only exist in SunSpec -> must NOT be marked as covered
     assert "TmpCab" not in COVERED_SUNSPEC_FIELDS[103]
 
 

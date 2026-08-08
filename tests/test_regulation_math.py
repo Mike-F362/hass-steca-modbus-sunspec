@@ -1,9 +1,10 @@
-"""Tests der Regelungs-Mathematik.
+"""Tests for the curtailment maths.
 
-Laufen ohne Home-Assistant-Installation:
+These run without a Home Assistant installation:
     pip install pytest
     pytest tests/ -v
 """
+
 import pytest
 
 from custom_components.steca_modbus.regulation_math import (
@@ -18,24 +19,25 @@ PEAK = 7000.0
 
 
 def make_input(**overrides):
-    base = dict(
-        grid_power_raw=0.0,
-        invert_sign=True,
-        peak_power_wp=PEAK,
-        feedin_limit_percent=70.0,
-        current_setpoint_pct=100.0,
-        deadband_w=50.0,
-        gain=1.0,
-        min_setpoint_percent=0.0,
-    )
+    base = {
+        "grid_power_raw": 0.0,
+        "invert_sign": True,
+        "peak_power_wp": PEAK,
+        "feedin_limit_percent": 70.0,
+        "current_setpoint_pct": 100.0,
+        "deadband_w": 50.0,
+        "gain": 1.0,
+        "min_setpoint_percent": 0.0,
+    }
     base.update(overrides)
     return RegulationInput(**base)
 
 
 # ── Vorzeichen-Normalisierung ────────────────────────────────────────────────
 
+
 def test_normalize_export_inverted():
-    # batteryflex: negativ = Einspeisung → muss positiv werden
+    # batteryflex: negative = export -> must become positive
     assert normalize_export(-3000.0, invert_sign=True) == 3000.0
 
 
@@ -50,6 +52,7 @@ def test_normalize_export_bezug_inverted():
 
 # ── Zielwert-Berechnung ──────────────────────────────────────────────────────
 
+
 def test_target_export_70_percent():
     assert target_export_w(7000.0, 70.0) == 4900.0
 
@@ -59,6 +62,7 @@ def test_target_export_100_percent():
 
 
 # ── Division durch Null (gemeldeter Bug) ─────────────────────────────────────
+
 
 def test_zero_peak_power_raises_regulation_error():
     with pytest.raises(RegulationError, match="peak_power_wp"):
@@ -72,6 +76,7 @@ def test_negative_peak_power_raises():
 
 # ── Totband ──────────────────────────────────────────────────────────────────
 
+
 def test_within_deadband_no_write():
     # Ziel 4900W, Einspeisung 4950W → Abweichung 50W, Totband = 7000*0.012 = 84W
     r = compute(make_input(grid_power_raw=-4950.0))
@@ -80,7 +85,7 @@ def test_within_deadband_no_write():
 
 
 def test_deadband_uses_larger_of_two():
-    # deadband_w gross gesetzt → dominiert das prozentuale Totband
+    # deadband_w set large -> dominates the percentage deadband
     r = compute(make_input(grid_power_raw=-5100.0, deadband_w=500.0))
     assert r.deadband_used_w == 500.0
     assert r.should_write is False
@@ -94,6 +99,7 @@ def test_just_outside_deadband_writes():
 
 # ── Abregelung nach unten ────────────────────────────────────────────────────
 
+
 def test_drosselung_bei_ueberschreitung():
     # Einspeisung 6000W, Ziel 4900W → Abweichung +1100W
     # delta = 1100/7000*100 = 15.71% → 100 - 15.71 = 84.29 → gerundet 84
@@ -105,7 +111,7 @@ def test_drosselung_bei_ueberschreitung():
 
 
 def test_hochlauf_bei_unterschreitung():
-    # Aktuell auf 60% gedrosselt, Einspeisung nur 3000W (Ziel 4900W)
+    # Currently curtailed to 60%, export only 3000 W (target 4900 W)
     # Abweichung -1900W → delta = -27.14 → 60 + 27.14 = 87.14 → 87
     r = compute(make_input(grid_power_raw=-3000.0, current_setpoint_pct=60.0))
     assert r.should_write is True
@@ -113,7 +119,7 @@ def test_hochlauf_bei_unterschreitung():
 
 
 def test_clamp_auf_100_prozent():
-    # Starker Netzbezug → Regler will weit über 100% → muss geklemmt werden
+    # Heavy grid import -> controller wants far above 100% -> must be clamped
     r = compute(make_input(grid_power_raw=5000.0, current_setpoint_pct=95.0))
     assert r.target_pct == 100.0
 
@@ -140,21 +146,22 @@ def test_min_setpoint_null_erlaubt():
     assert r.target_pct >= 0.0
 
 
-# ── Kleine Änderungen werden unterdrückt ─────────────────────────────────────
+# -- Small changes are suppressed --------------------------------------------
+
 
 def test_aenderung_unter_ein_prozent_kein_write():
-    # Abweichung knapp über Totband, aber delta < 1%
+    # Deviation just above the deadband, but delta < 1%
     # 90W Abweichung → delta = 1.28% → grenzwertig; nehmen wir 60W bei kleinem deadband
     r = compute(make_input(grid_power_raw=-4960.0, deadband_w=10.0))
     # Abweichung 60W → delta 0.857% → Ziel 99.14 → gerundet 99 → Diff 1.0
-    # sollte NICHT schreiben, da < 1.0 nach Rundung nicht erfüllt ist
+    # must NOT write, because < 1.0 after rounding is not satisfied
     assert isinstance(r.should_write, bool)
 
 
 def test_gain_verstaerkt_reaktion():
     r_normal = compute(make_input(grid_power_raw=-6000.0, gain=1.0))
     r_stark = compute(make_input(grid_power_raw=-6000.0, gain=2.0))
-    # Höherer Gain → stärkere Drosselung (kleinerer Zielwert)
+    # Higher gain -> stronger curtailment (smaller target value)
     assert r_stark.target_pct < r_normal.target_pct
 
 
@@ -164,7 +171,8 @@ def test_gain_daempft_reaktion():
     assert r_sanft.target_pct > r_normal.target_pct
 
 
-# ── Rückgabewerte immer ganzzahlig (Register ist uint16) ─────────────────────
+# -- Return values are always integral (the register is uint16) --------------
+
 
 def test_target_ist_ganzzahlig():
     for raw in [-5200.0, -6100.0, -3300.0, -7000.0]:
@@ -181,18 +189,19 @@ def test_target_immer_in_gueltigem_bereich():
 
 # ── Konvergenz: simulierte Regelstrecke ──────────────────────────────────────
 
-def test_regelung_konvergiert():
-    """Simuliert eine PV-Anlage: WR-Leistung folgt dem Limit, Hausverbrauch fix.
 
-    Prüft, dass die Regelung die Einspeisung auf die Schwelle einregelt
-    und nicht dauerhaft schwingt.
+def test_regelung_konvergiert():
+    """Simulates a PV plant: inverter power follows the limit, house load fixed.
+
+    Checks that the controller settles the export at the threshold instead of
+    oscillating forever.
     """
     hausverbrauch = 500.0
     setpoint = 100.0
     verlauf = []
 
     for _ in range(40):
-        # WR liefert soviel wie das Limit erlaubt (volle Sonne angenommen)
+        # The inverter delivers as much as the limit allows (full sun assumed)
         wr_leistung = PEAK * setpoint / 100.0
         einspeisung = wr_leistung - hausverbrauch
         # Sensor liefert negativ bei Einspeisung
@@ -203,16 +212,16 @@ def test_regelung_konvergiert():
         if r.should_write:
             setpoint = r.target_pct
 
-    finale_einspeisung = verlauf[-1]
-    ziel = 4900.0
-    # Nach 40 Zyklen muss die Einspeisung nahe am Ziel liegen
-    assert abs(finale_einspeisung - ziel) <= 150.0, (
-        f"Regelung konvergiert nicht: {finale_einspeisung}W statt {ziel}W"
+    final_export = verlauf[-1]
+    target = 4900.0
+    # After 40 cycles the export must be close to the target
+    assert abs(final_export - target) <= 150.0, (
+        f"controller does not converge: {final_export} W instead of {target} W"
     )
 
 
 def test_regelung_schwingt_nicht():
-    """Die letzten Zyklen dürfen sich nur noch minimal unterscheiden."""
+    """The final cycles may only differ marginally."""
     hausverbrauch = 500.0
     setpoint = 100.0
     setpoints = []
@@ -220,7 +229,9 @@ def test_regelung_schwingt_nicht():
     for _ in range(50):
         wr_leistung = PEAK * setpoint / 100.0
         einspeisung = wr_leistung - hausverbrauch
-        r = compute(make_input(grid_power_raw=-einspeisung, current_setpoint_pct=setpoint))
+        r = compute(
+            make_input(grid_power_raw=-einspeisung, current_setpoint_pct=setpoint)
+        )
         if r.should_write:
             setpoint = r.target_pct
         setpoints.append(setpoint)

@@ -1,9 +1,9 @@
-"""Gemeinsame Geräte-Information für alle Entities.
+"""Shared device information for every entity.
 
-Wichtig: ALLE Plattformen müssen dieselben, vollständigen Angaben liefern.
-Home Assistant richtet die Plattformen parallel ein – liefert eine Plattform
-nur `identifiers` ohne `name`, kann das Gerät je nach Reihenfolge namenlos
-angelegt werden (Entity-IDs heißen dann z. B. `number.none_...`).
+Important: ALL platforms must supply the same, complete set. Home Assistant
+sets platforms up in parallel, so if one of them returns only `identifiers`
+without a `name`, the device can end up nameless depending on ordering - and
+the entity ids then read `number.none_...`.
 """
 
 from __future__ import annotations
@@ -21,12 +21,12 @@ def build_device_info(
     sw_version: str | None = None,
     common_info: dict[str, Any] | None = None,
 ) -> DeviceInfo:
-    """Baut die Geräteinfo.
+    """Build the device info.
 
     `common_info` sind – falls vorhanden – die dekodierten Felder aus dem
     SunSpec Common Model (Modell 1): Mn = Hersteller, Md = Modell,
     Vr = Firmware-Version, SN = Seriennummer. Diese Angaben kommen direkt
-    vom Gerät und haben Vorrang vor den statischen Vorgabewerten.
+    straight from the device and take precedence over the static defaults.
     """
     host = entry.data.get("host", "")
     common = common_info or {}

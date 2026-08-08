@@ -1,11 +1,11 @@
-"""Konstanten für die Steca/Kostal-Integration.
+"""Constants for the Steca/Kostal integration.
 
 Architektur:
 - Lesen:    pykoplenti Web-API  → InvOut_P, LimitEvuAbs, LimitEvuRel, Grid_P
 - Schreiben: Modbus TCP         → Register 40217 (WMaxLimPct) + 40221 (Ena)
-- Setpoint: nur im HA-State     → Register 40217 liefert immer 0 zurück
+- Setpoint: kept in Home Assistant only - register 40217 is write-only
 
-Empirisch bestätigte Modbus-Adressen (Wireshark-Trace, Solarwatt EM):
+Modbus addresses verified against the device (test_scripts/probe_write.py):
     40217  WMaxLimPct   – Prozentwert 0–100 (SF=0), schreiben, nicht lesbar
     40221  WMaxLimPct_Ena – 1=aktiv, 0=inaktiv
 
@@ -41,11 +41,11 @@ SERVICE_REDISCOVER = "rediscover"
 # --- Verbindung Modbus ------------------------------------------------
 CONF_UNIT_ID = "unit_id"
 # Abfrageintervall Modbus/SunSpec. Der Name bleibt "scan_interval", damit
-# bestehende Konfigurationseinträge unverändert weiterfunktionieren.
+# existing config entries keep working unchanged.
 CONF_SCAN_INTERVAL = "scan_interval"
-# Eigenes, längeres Intervall für die Web-API: die REST-Schnittstelle ist
-# deutlich teurer als ein Modbus-Registerblock und liefert überwiegend
-# Statistikwerte, die sich langsam ändern.
+# Separate, longer interval for the web API: a REST round trip per module is
+# far more expensive than one Modbus register block, and most of what it
+# returns are statistics that change slowly.
 CONF_API_SCAN_INTERVAL = "api_scan_interval"
 
 DEFAULT_PORT = 1502
@@ -56,8 +56,8 @@ DEFAULT_NAME = "Steca Wechselrichter"
 
 # --- Verbindung Web-API -----------------------------------------------
 CONF_PASSWORD = "password"
-# Optional: Prozessdaten-ID für die AC-Wirkleistung manuell festlegen,
-# falls die Auto-Erkennung auf dem Gerät nicht greift (leer = automatisch).
+# Optional: pin the process-data id for AC active power by hand when
+# auto-detection does not work on a device (empty = automatic).
 CONF_AC_POWER_ID = "ac_power_id"
 
 # Qualified process-data ids ("module/id") seen in any earlier discovery run.

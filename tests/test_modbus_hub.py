@@ -15,6 +15,7 @@ integration opened a second Modbus session (one client in SunSpecReader, one
 in ModbusWriter) while HA's own hub keeps a single client behind a single
 lock. These tests pin the single-connection design so it cannot regress.
 """
+
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -46,6 +47,7 @@ def make_hub():
 
 # ── One connection for both directions ──────────────────────────────────────
 
+
 async def test_reader_und_writer_teilen_eine_verbindung():
     """REGRESSION: two clients meant two sessions and rejected writes."""
     hub, _ = make_hub()
@@ -68,11 +70,11 @@ async def test_setup_baut_genau_eine_verbindung_auf(monkeypatch):
     """_async_setup_modbus must not construct more than one hub."""
     import custom_components.steca_modbus as pkg
 
-    erzeugte = []
+    created = []
     hub = AsyncMock()
 
     def fake_hub(**kwargs):
-        erzeugte.append(kwargs)
+        created.append(kwargs)
         return hub
 
     writer = AsyncMock()
@@ -87,10 +89,11 @@ async def test_setup_baut_genau_eine_verbindung_auf(monkeypatch):
     await pkg._async_setup_modbus(
         object(), {"host": "192.0.2.10", "port": 1502, "unit_id": 71}, 10
     )
-    assert len(erzeugte) == 1, f"expected one hub, got {len(erzeugte)}"
+    assert len(created) == 1, f"expected one hub, got {len(created)}"
 
 
 # ── Connection parameters match HA's own hub ────────────────────────────────
+
 
 async def test_timeout_und_retries_wie_bei_home_assistant():
     assert DEFAULT_TIMEOUT == 5
@@ -123,6 +126,7 @@ async def test_schreibaufruf_entspricht_dem_von_home_assistant():
 
 # ── Serialisation ────────────────────────────────────────────────────────────
 
+
 async def test_zugriffe_werden_serialisiert():
     """Reads and writes must not interleave on the same socket."""
     import asyncio
@@ -154,6 +158,7 @@ async def test_zugriffe_werden_serialisiert():
 
 
 # ── Error handling ───────────────────────────────────────────────────────────
+
 
 async def test_lesefehler_ergibt_none():
     hub, client = make_hub()

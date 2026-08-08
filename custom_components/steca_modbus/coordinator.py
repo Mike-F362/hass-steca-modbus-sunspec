@@ -1,9 +1,9 @@
 """DataUpdateCoordinator: liest via pykoplenti, schreibt via Modbus.
 
-Zusätzlich: SunSpecCoordinator liest die per SunSpec-Registerscan gefundenen
-Modelltabellen (103, 120, 160, 802, ...) direkt per Modbus TCP – als eigener,
-unabhängiger Coordinator, damit ein Ausfall der einen Datenquelle die andere
-nicht beeinträchtigt (siehe modbus_reader.py).
+In addition, SunSpecCoordinator reads the model tables found by the register
+scan (103, 120, 160, 802, ...) straight over Modbus TCP. It is a separate,
+independent coordinator so that one source failing does not affect the other
+(see modbus_reader.py).
 """
 
 from __future__ import annotations
@@ -55,9 +55,9 @@ class StecaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 class SunSpecCoordinator(DataUpdateCoordinator[dict[int, dict[str, Any]]]):
     """Liest zyklisch alle entdeckten SunSpec-Modelle per Modbus TCP.
 
-    Ergebnis: {model_id: {feldname: wert, ...}}. Modell 160 (MPPT) enthält
-    zusätzlich den Schlüssel "_modules" mit einer Liste dekodierter
-    Wiederholblöcke (ein Eintrag je MPP-Tracker).
+    Result: {model_id: {field: value, ...}}. Model 160 (MPPT) additionally
+    carries the key "_modules" with a list of decoded repeating blocks, one
+    per MPPT tracker.
     """
 
     def __init__(
@@ -73,7 +73,7 @@ class SunSpecCoordinator(DataUpdateCoordinator[dict[int, dict[str, Any]]]):
 
     @property
     def common_info(self) -> dict[str, Any]:
-        """Daten aus SunSpec-Modell 1 (Common), z. B. für die Geräteinfo."""
+        """Data from SunSpec model 1 (Common), used for the device info."""
         if not self.data:
             return {}
         return self.data.get(1, {})
@@ -82,7 +82,7 @@ class SunSpecCoordinator(DataUpdateCoordinator[dict[int, dict[str, Any]]]):
     def ac_power_w(self) -> float | None:
         """AC-Wirkleistung aus SunSpec-Modell 103 (Feld W), falls vorhanden.
 
-        Dient als zweite, von der Web-API unabhängige Quelle für die
+        Serves as a second source for the output power, independent of the
         Ausgangsleistung des Wechselrichters.
         """
         if not self.data:

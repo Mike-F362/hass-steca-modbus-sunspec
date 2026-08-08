@@ -5,15 +5,15 @@
     "@Mike-F362"
   ],
   "config_flow": true,
-  "documentation": "https://github.com/Mike-F362/steca-modbus-sunspec",
+  "documentation": "https://github.com/Mike-F362/hass-steca-modbus-sunspec",
   "integration_type": "device",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/Mike-F362/steca-modbus-sunspec/issues",
+  "issue_tracker": "https://github.com/Mike-F362/hass-steca-modbus-sunspec/issues",
   "quality_scale": "silver",
   "requirements": [
     "pymodbus>=3.7.0,<4.0.0",
     "pykoplenti>=0.7.0",
     "aiohttp>=3.9.0"
   ],
-  "version": "1.9.1"
+  "version": "1.9.2"
 }

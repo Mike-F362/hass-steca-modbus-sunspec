@@ -1,10 +1,9 @@
 """Tests des Reglers inkl. HA-Anbindung (Sensor lesen, Throttling, Schreiben).
 
-Home Assistant wird minimal gestubbt, damit die Tests ohne HA-Installation laufen.
+Home Assistant is stubbed minimally so the tests run without an HA install.
 """
-from unittest.mock import AsyncMock
 
-import pytest
+from unittest.mock import AsyncMock
 
 from custom_components.steca_modbus.feedin_controller import (
     ControllerConfig,
@@ -56,22 +55,23 @@ SENSOR = "sensor.batteryflex_net_power"
 def make_controller(**cfg_overrides):
     hass = FakeHass()
     coord = FakeCoordinator()
-    cfg = dict(
-        grid_sensor_entity_id=SENSOR,
-        invert_grid_sign=True,
-        peak_power_wp=7000.0,
-        feedin_limit_percent=70.0,
-        deadband_w=50.0,
-        gain=1.0,
-        min_setpoint_percent=0,
-        control_interval=10,
-    )
+    cfg = {
+        "grid_sensor_entity_id": SENSOR,
+        "invert_grid_sign": True,
+        "peak_power_wp": 7000.0,
+        "feedin_limit_percent": 70.0,
+        "deadband_w": 50.0,
+        "gain": 1.0,
+        "min_setpoint_percent": 0,
+        "control_interval": 10,
+    }
     cfg.update(cfg_overrides)
     ctrl = FeedInController(hass, coord, ControllerConfig(**cfg))
     return ctrl, hass, coord
 
 
 # ── Tests ────────────────────────────────────────────────────────────────────
+
 
 async def test_drosselt_bei_ueberschreitung():
     ctrl, hass, coord = make_controller()
@@ -83,7 +83,7 @@ async def test_drosselt_bei_ueberschreitung():
 
 async def test_kein_schreiben_innerhalb_totband():
     ctrl, hass, coord = make_controller()
-    hass.states.set(SENSOR, -4950)  # nur 50W über Ziel, Totband 84W
+    hass.states.set(SENSOR, -4950)  # only 50 W above target, deadband 84 W
     await ctrl._run_cycle(force=True)
     coord.async_set_limit.assert_not_awaited()
 
@@ -122,19 +122,19 @@ async def test_kein_absturz_bei_nicht_numerischem_wert():
 
 
 async def test_peak_power_null_wirft_keine_exception():
-    """Gemeldeter Bug: 'Division durch null' beim Ändern der Schwelle."""
+    """Reported bug: "division by zero" when changing the threshold."""
     ctrl, hass, coord = make_controller(peak_power_wp=0.0)
     hass.states.set(SENSOR, -6000)
-    await ctrl._run_cycle(force=True)  # darf NICHT werfen
+    await ctrl._run_cycle(force=True)  # must NOT raise
     coord.async_set_limit.assert_not_awaited()
     assert "peak_power_wp" in ctrl.last_reason
 
 
 async def test_schwelle_aendern_mit_peak_null_wirft_nicht():
-    """Exakt der gemeldete Ablauf: numerische Schwelle im UI ändern."""
-    ctrl, hass, coord = make_controller(peak_power_wp=0.0)
+    """Exactly the reported sequence: change the numeric threshold in the UI."""
+    ctrl, hass, _coord = make_controller(peak_power_wp=0.0)
     hass.states.set(SENSOR, -3000)
-    await ctrl.async_set_feedin_limit_percent(60.0)  # darf NICHT werfen
+    await ctrl.async_set_feedin_limit_percent(60.0)  # must NOT raise
     assert ctrl.config.feedin_limit_percent == 60.0
 
 
@@ -142,7 +142,7 @@ async def test_schwelle_aendern_loest_sofort_regelung_aus():
     ctrl, hass, coord = make_controller()
     hass.states.set(SENSOR, -6000)
     await ctrl.async_set_feedin_limit_percent(50.0)
-    # Ziel jetzt 3500W statt 4900W → stärkere Drosselung
+    # Target is now 3500 W instead of 4900 W -> stronger curtailment
     coord.async_set_limit.assert_awaited_once()
     assert coord.current_setpoint_pct < 84.0
 
@@ -150,10 +150,10 @@ async def test_schwelle_aendern_loest_sofort_regelung_aus():
 async def test_throttling_blockt_zu_schnelle_zyklen():
     ctrl, hass, coord = make_controller(control_interval=10)
     hass.states.set(SENSOR, -6000)
-    await ctrl._run_cycle()          # erster Lauf: geht durch
+    await ctrl._run_cycle()  # erster Lauf: geht durch
     assert coord.async_set_limit.await_count == 1
     hass.states.set(SENSOR, -6500)
-    await ctrl._run_cycle()          # sofort danach: geblockt
+    await ctrl._run_cycle()  # sofort danach: geblockt
     assert coord.async_set_limit.await_count == 1
 
 
@@ -170,7 +170,7 @@ async def test_schreibfehler_wird_abgefangen():
     ctrl, hass, coord = make_controller()
     coord.async_set_limit = AsyncMock(side_effect=OSError("Modbus weg"))
     hass.states.set(SENSOR, -6000)
-    await ctrl._run_cycle(force=True)  # darf NICHT werfen
+    await ctrl._run_cycle(force=True)  # must NOT raise
     assert "write error" in ctrl.last_reason
 
 

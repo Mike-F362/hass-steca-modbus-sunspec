@@ -1,11 +1,12 @@
-"""Gemeinsames Test-Setup.
+"""Shared test setup.
 
-Stubbt Home Assistant und pykoplenti, damit die Integration als echtes Package
-importiert werden kann (inkl. relativer Imports) – ohne HA-Installation.
+Stubs out Home Assistant and pykoplenti so the integration can be imported as
+a real package (including relative imports) without a Home Assistant install.
 """
+
+from pathlib import Path
 import sys
 import types
-from pathlib import Path
 from unittest.mock import MagicMock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,25 +16,27 @@ sys.path.insert(0, str(ROOT))
 def _mod(name, package=False):
     m = types.ModuleType(name)
     if package:
-        # Ohne __path__ schlagen Sub-Imports wie
-        # "homeassistant.helpers.entity" mit
-        # "'homeassistant.helpers' is not a package" fehl.
+        # Without __path__, sub-imports such as
+        # "homeassistant.helpers.entity" fail with
+        # "'homeassistant.helpers' is not a package".
         m.__path__ = []
     sys.modules[name] = m
     return m
 
 
 def _install_homeassistant_stubs():
-    # Bewusst KEIN "schon vorhanden -> nichts tun". Ist ein echtes Home
-    # Assistant installiert (z. B. weil pytest-homeassistant-custom-component
-    # als pytest-Plugin automatisch geladen wurde und HA importiert), würden
-    # die Tests sonst gegen diese Installation laufen. Genau das soll diese
-    # Suite nicht: sie ist hermetisch und HA-versionsunabhängig.
+    # Deliberately NOT "already present -> do nothing". If a real Home
+    # Assistant is installed (for example because
+    # pytest-homeassistant-custom-component was auto-loaded as a pytest plugin
+    # and imported HA), the tests would run against that installation. This
+    # suite must not do that: it is hermetic and independent of the HA version.
     #
-    # Deshalb werden vorhandene homeassistant-Module verworfen und durch die
-    # Stubs ersetzt. tests_integration/ ist die Suite, die gegen ein echtes
-    # Home Assistant läuft – sie wird getrennt ausgeführt.
-    for name in [m for m in sys.modules if m == "homeassistant" or m.startswith("homeassistant.")]:
+    # So any existing homeassistant modules are discarded and replaced by the
+    # stubs. tests_integration/ is the suite that runs against a real Home
+    # Assistant - it is executed separately.
+    for name in [
+        m for m in sys.modules if m == "homeassistant" or m.startswith("homeassistant.")
+    ]:
         del sys.modules[name]
 
     _mod("homeassistant", package=True)
@@ -116,8 +119,8 @@ def _install_homeassistant_stubs():
     const.EntityCategory = EntityCategory
 
     event = _mod("homeassistant.helpers.event")
-    event.async_track_state_change_event = lambda *a, **k: (lambda: None)
-    event.async_track_time_interval = lambda *a, **k: (lambda: None)
+    event.async_track_state_change_event = lambda *a, **k: lambda: None
+    event.async_track_time_interval = lambda *a, **k: lambda: None
 
     exc = _mod("homeassistant.exceptions")
 
@@ -153,11 +156,11 @@ def _install_homeassistant_stubs():
             pass
 
         def async_add_listener(self, update_callback, context=None):
-            """Wie in HA: gibt eine Funktion zum Abmelden zurueck.
+            """As in HA: returns a callable that unsubscribes.
 
-            Kombinierte Sensoren haengen sich damit an den *zweiten*
-            Coordinator, damit sie auch auf dessen Aktualisierungen
-            reagieren (siehe sensor._StecaSensorBase.async_added_to_hass).
+            Combined sensors use this to attach to the *second* coordinator so
+            they also react to its updates (see
+            sensor._StecaSensorBase.async_added_to_hass).
             """
             self._listeners.append(update_callback)
 
@@ -221,7 +224,7 @@ def _install_homeassistant_stubs():
 
     sel.SelectSelectorMode = SelectSelectorMode
 
-    # Entity-Plattformen
+    # Entity platforms
     _mod("homeassistant.components", package=True)
     sensor = _mod("homeassistant.components.sensor")
 
@@ -247,17 +250,25 @@ def _install_homeassistant_stubs():
         BATTERY = "battery"
         ENUM = "enum"
 
-        # sensor.py ruft SensorDeviceClass(<string>) auf und erwartet für
-        # unbekannte Werte ein ValueError (wie bei einem echten Enum).
+        # sensor.py calls SensorDeviceClass(<string>) and expects a
+        # ValueError for unknown values (like a real enum would raise).
         _ALLOWED = {
-            "power", "energy", "temperature", "frequency", "current",
-            "voltage", "apparent_power", "reactive_power", "power_factor",
-            "battery", "enum",
+            "power",
+            "energy",
+            "temperature",
+            "frequency",
+            "current",
+            "voltage",
+            "apparent_power",
+            "reactive_power",
+            "power_factor",
+            "battery",
+            "enum",
         }
 
         def __new__(cls, value):
             if value not in cls._ALLOWED:
-                raise ValueError(f"unbekannte device_class: {value}")
+                raise ValueError(f"unknown device_class: {value}")
             return str.__new__(cls, value)
 
     class SensorStateClass(str):
@@ -265,13 +276,13 @@ def _install_homeassistant_stubs():
         TOTAL_INCREASING = "total_increasing"
         TOTAL = "total"
 
-        # sensor.py ruft SensorStateClass(<string>) auf und erwartet für
-        # unbekannte Werte ein ValueError (wie bei einem echten Enum).
+        # sensor.py calls SensorStateClass(<string>) and expects a
+        # ValueError for unknown values (like a real enum would raise).
         _ALLOWED = {"measurement", "total_increasing", "total"}
 
         def __new__(cls, value):
             if value not in cls._ALLOWED:
-                raise ValueError(f"unbekannte state_class: {value}")
+                raise ValueError(f"unknown state_class: {value}")
             return str.__new__(cls, value)
 
     sensor.SensorEntity = SensorEntity
@@ -315,9 +326,10 @@ def _install_pykoplenti_stub():
 
 
 def _install_voluptuous_stub():
-    """Minimaler voluptuous-Ersatz, damit config_flow importierbar ist."""
+    """Minimal voluptuous replacement so config_flow stays importable."""
     try:
         import voluptuous  # noqa: F401
+
         return
     except ImportError:
         pass
@@ -345,10 +357,10 @@ def _install_voluptuous_stub():
     vol.Schema = Schema
     vol.Required = _Marker
     vol.Optional = _Marker
-    vol.All = lambda *a, **k: (lambda v: v)
-    vol.Range = lambda **k: (lambda v: v)
-    vol.Coerce = lambda t: (lambda v: t(v))
-    vol.In = lambda container: (lambda v: v)
+    vol.All = lambda *a, **k: lambda v: v
+    vol.Range = lambda **k: lambda v: v
+    vol.Coerce = lambda t: lambda v: t(v)
+    vol.In = lambda container: lambda v: v
     vol.Invalid = type("Invalid", (Exception,), {})
 
 

@@ -4,6 +4,7 @@ The runtime is built from the real device fingerprint (diagnostic data of the
 official kostal_plenticore integration on the same inverter): two PV strings,
 no battery, SunSpec models 1/103/120/160/802.
 """
+
 from types import SimpleNamespace
 
 import pytest
@@ -22,68 +23,144 @@ from custom_components.steca_modbus.entity_scope import ScopeCandidate
 # Process data the device really reports (see Diagnosedaten/*.json).
 DEVICE_MODULES = {
     "devices:local": [
-        "Bat2Grid_P", "Dc_P", "DigitalIn", "EM_State", "Grid2Bat_P", "Grid_L1_I",
-        "Grid_L1_P", "Grid_L2_I", "Grid_L2_P", "Grid_L3_I", "Grid_L3_P", "Grid_P",
-        "Grid_Q", "Grid_S", "HomeBat_P", "HomeGrid_P", "HomeOwn_P", "HomePv_P",
-        "Home_P", "Inverter:State", "Iso_R", "LimitEvuAbs", "LimitEvuRel",
-        "PV2Bat_P", "WorkTime",
+        "Bat2Grid_P",
+        "Dc_P",
+        "DigitalIn",
+        "EM_State",
+        "Grid2Bat_P",
+        "Grid_L1_I",
+        "Grid_L1_P",
+        "Grid_L2_I",
+        "Grid_L2_P",
+        "Grid_L3_I",
+        "Grid_L3_P",
+        "Grid_P",
+        "Grid_Q",
+        "Grid_S",
+        "HomeBat_P",
+        "HomeGrid_P",
+        "HomeOwn_P",
+        "HomePv_P",
+        "Home_P",
+        "Inverter:State",
+        "Iso_R",
+        "LimitEvuAbs",
+        "LimitEvuRel",
+        "PV2Bat_P",
+        "WorkTime",
     ],
     "devices:local:ac": [
-        "CosPhi", "Frequency", "InvIn_P", "InvOut_P", "L1_I", "L1_P", "L1_U",
-        "L2_I", "L2_P", "L2_U", "L3_I", "L3_P", "L3_U", "P", "Q",
-        "ResidualCDc_I", "S",
+        "CosPhi",
+        "Frequency",
+        "InvIn_P",
+        "InvOut_P",
+        "L1_I",
+        "L1_P",
+        "L1_U",
+        "L2_I",
+        "L2_P",
+        "L2_U",
+        "L3_I",
+        "L3_P",
+        "L3_U",
+        "P",
+        "Q",
+        "ResidualCDc_I",
+        "S",
     ],
     "devices:local:pv1": ["I", "P", "U"],
     "devices:local:pv2": ["I", "P", "U"],
     "scb:event": ["ErrMc", "ErrSFH", "Event:ActiveErrorCnt", "Event:ActiveWarningCnt"],
     "scb:export": ["PortalConActive"],
-    "scb:update": ["Update:Progress", "Update:Status", "Update:StatusTime", "Update:Version"],
+    "scb:update": [
+        "Update:Progress",
+        "Update:Status",
+        "Update:StatusTime",
+        "Update:Version",
+    ],
     "_virt_": [
-        "Statistic:EnergyGrid:Day", "Statistic:EnergyGrid:Month",
-        "Statistic:EnergyGrid:Total", "Statistic:EnergyGrid:Year", "pv_P",
+        "Statistic:EnergyGrid:Day",
+        "Statistic:EnergyGrid:Month",
+        "Statistic:EnergyGrid:Total",
+        "Statistic:EnergyGrid:Year",
+        "pv_P",
     ],
     "scb:statistic:EnergyFlow": [
-        "Statistic:Autarky:Day", "Statistic:Autarky:Month",
-        "Statistic:Autarky:Total", "Statistic:Autarky:Year",
-        "Statistic:CO2Saving:Day", "Statistic:CO2Saving:Month",
-        "Statistic:CO2Saving:Total", "Statistic:CO2Saving:Year",
-        "Statistic:EnergyChargeGrid:Day", "Statistic:EnergyChargeGrid:Month",
-        "Statistic:EnergyChargeGrid:Total", "Statistic:EnergyChargeGrid:Year",
-        "Statistic:EnergyChargeInvIn:Day", "Statistic:EnergyChargeInvIn:Month",
-        "Statistic:EnergyChargeInvIn:Total", "Statistic:EnergyChargeInvIn:Year",
-        "Statistic:EnergyChargePv:Day", "Statistic:EnergyChargePv:Month",
-        "Statistic:EnergyChargePv:Total", "Statistic:EnergyChargePv:Year",
-        "Statistic:EnergyDischarge:Day", "Statistic:EnergyDischarge:Month",
-        "Statistic:EnergyDischarge:Total", "Statistic:EnergyDischarge:Year",
+        "Statistic:Autarky:Day",
+        "Statistic:Autarky:Month",
+        "Statistic:Autarky:Total",
+        "Statistic:Autarky:Year",
+        "Statistic:CO2Saving:Day",
+        "Statistic:CO2Saving:Month",
+        "Statistic:CO2Saving:Total",
+        "Statistic:CO2Saving:Year",
+        "Statistic:EnergyChargeGrid:Day",
+        "Statistic:EnergyChargeGrid:Month",
+        "Statistic:EnergyChargeGrid:Total",
+        "Statistic:EnergyChargeGrid:Year",
+        "Statistic:EnergyChargeInvIn:Day",
+        "Statistic:EnergyChargeInvIn:Month",
+        "Statistic:EnergyChargeInvIn:Total",
+        "Statistic:EnergyChargeInvIn:Year",
+        "Statistic:EnergyChargePv:Day",
+        "Statistic:EnergyChargePv:Month",
+        "Statistic:EnergyChargePv:Total",
+        "Statistic:EnergyChargePv:Year",
+        "Statistic:EnergyDischarge:Day",
+        "Statistic:EnergyDischarge:Month",
+        "Statistic:EnergyDischarge:Total",
+        "Statistic:EnergyDischarge:Year",
         "Statistic:EnergyDischargeGrid:Day",
         "Statistic:EnergyDischargeGrid:Month",
         "Statistic:EnergyDischargeGrid:Total",
         "Statistic:EnergyDischargeGrid:Year",
-        "Statistic:EnergyHome:Day", "Statistic:EnergyHome:Month",
-        "Statistic:EnergyHome:Total", "Statistic:EnergyHome:Year",
-        "Statistic:EnergyHomeBat:Day", "Statistic:EnergyHomeBat:Month",
-        "Statistic:EnergyHomeBat:Total", "Statistic:EnergyHomeBat:Year",
-        "Statistic:EnergyHomeGrid:Day", "Statistic:EnergyHomeGrid:Month",
-        "Statistic:EnergyHomeGrid:Total", "Statistic:EnergyHomeGrid:Year",
+        "Statistic:EnergyHome:Day",
+        "Statistic:EnergyHome:Month",
+        "Statistic:EnergyHome:Total",
+        "Statistic:EnergyHome:Year",
+        "Statistic:EnergyHomeBat:Day",
+        "Statistic:EnergyHomeBat:Month",
+        "Statistic:EnergyHomeBat:Total",
+        "Statistic:EnergyHomeBat:Year",
+        "Statistic:EnergyHomeGrid:Day",
+        "Statistic:EnergyHomeGrid:Month",
+        "Statistic:EnergyHomeGrid:Total",
+        "Statistic:EnergyHomeGrid:Year",
         "Statistic:EnergyHomeOwn:Total",
-        "Statistic:EnergyHomePv:Day", "Statistic:EnergyHomePv:Month",
-        "Statistic:EnergyHomePv:Total", "Statistic:EnergyHomePv:Year",
-        "Statistic:EnergyPv1:Day", "Statistic:EnergyPv1:Month",
-        "Statistic:EnergyPv1:Total", "Statistic:EnergyPv1:Year",
-        "Statistic:EnergyPv2:Day", "Statistic:EnergyPv2:Month",
-        "Statistic:EnergyPv2:Total", "Statistic:EnergyPv2:Year",
-        "Statistic:EnergyPv3:Day", "Statistic:EnergyPv3:Month",
-        "Statistic:EnergyPv3:Total", "Statistic:EnergyPv3:Year",
+        "Statistic:EnergyHomePv:Day",
+        "Statistic:EnergyHomePv:Month",
+        "Statistic:EnergyHomePv:Total",
+        "Statistic:EnergyHomePv:Year",
+        "Statistic:EnergyPv1:Day",
+        "Statistic:EnergyPv1:Month",
+        "Statistic:EnergyPv1:Total",
+        "Statistic:EnergyPv1:Year",
+        "Statistic:EnergyPv2:Day",
+        "Statistic:EnergyPv2:Month",
+        "Statistic:EnergyPv2:Total",
+        "Statistic:EnergyPv2:Year",
+        "Statistic:EnergyPv3:Day",
+        "Statistic:EnergyPv3:Month",
+        "Statistic:EnergyPv3:Total",
+        "Statistic:EnergyPv3:Year",
         "Statistic:OwnConsumptionRate:Day",
         "Statistic:OwnConsumptionRate:Month",
         "Statistic:OwnConsumptionRate:Total",
         "Statistic:OwnConsumptionRate:Year",
-        "Statistic:Yield:Day", "Statistic:Yield:Month",
-        "Statistic:Yield:Total", "Statistic:Yield:Year",
+        "Statistic:Yield:Day",
+        "Statistic:Yield:Month",
+        "Statistic:Yield:Total",
+        "Statistic:Yield:Year",
     ],
 }
 
-DEVICE_MODELS = {1: object(), 103: object(), 120: object(), 160: object(), 802: object()}
+DEVICE_MODELS = {
+    1: object(),
+    103: object(),
+    120: object(),
+    160: object(),
+    802: object(),
+}
 
 
 def make_runtime(
@@ -123,6 +200,7 @@ def make_runtime(
 
 # ── The table itself ────────────────────────────────────────────────────────
 
+
 def test_es_gibt_genau_vier_stufen():
     assert ENTITY_SCOPES == (SCOPE_MINIMAL, SCOPE_DEFAULT, SCOPE_ALL, SCOPE_VERBOSE)
 
@@ -137,7 +215,7 @@ def test_unbekannte_stufe_faellt_auf_die_vorauswahl_zurueck(bogus):
 
 
 def test_verbose_filtert_gar_nichts():
-    """Die Kernzusage der Stufe: wirklich alles, ohne jede Ausnahme."""
+    """The core promise of this scope: literally everything, no exceptions."""
     for candidate in (
         ScopeCandidate(key="x", noise=True),
         ScopeCandidate(key="y", speculative=True),
@@ -187,6 +265,7 @@ def test_minimal_legt_nur_den_kernsatz_an():
 
 # ── Counts on the real device ───────────────────────────────────────────────
 
+
 def test_stufen_sind_monoton():
     """minimal <= default <= all <= verbose, sowohl angelegt als auch aktiv."""
     report = scope_report.report(make_runtime())
@@ -208,7 +287,7 @@ def test_all_aktiviert_deutlich_mehr_als_default():
 
 
 def test_default_legt_genauso_viel_an_wie_all():
-    """Nur die Aktivierung unterscheidet die beiden Stufen, nicht der Bestand."""
+    """Only the enabled state differs between the two scopes, not the set."""
     report = scope_report.report(make_runtime())
     assert report[SCOPE_DEFAULT]["created"] == report[SCOPE_ALL]["created"]
 
@@ -236,6 +315,7 @@ def test_entity_zahlen_entsprechen_der_readme_tabelle():
 
 # ── The verbose warning ─────────────────────────────────────────────────────
 
+
 def test_verbose_warnt_mit_der_zahl_der_zusaetzlichen_entities(caplog):
     import logging
 
@@ -247,13 +327,16 @@ def test_verbose_warnt_mit_der_zahl_der_zusaetzlichen_entities(caplog):
 
     meldung = caplog.text
     assert "verbose" in meldung
-    extra = EXPECTED_COUNTS[SCOPE_VERBOSE]["enabled"] - EXPECTED_COUNTS[SCOPE_ALL]["enabled"]
+    extra = (
+        EXPECTED_COUNTS[SCOPE_VERBOSE]["enabled"]
+        - EXPECTED_COUNTS[SCOPE_ALL]["enabled"]
+    )
     assert str(extra) in meldung
     assert "diagnosis" in meldung or "Diagnose" in meldung
 
 
 def test_die_anderen_stufen_warnen_nicht(caplog):
-    """Nur `verbose` ist warnwürdig - sonst wäre die Warnung wertlos."""
+    """Only `verbose` warrants a warning - otherwise it would be worthless."""
     import logging
 
     import custom_components.steca_modbus as pkg
@@ -270,18 +353,25 @@ def test_die_anderen_stufen_warnen_nicht(caplog):
 
 # ── Plan filtering per scope ────────────────────────────────────────────────
 
+
 def test_verbose_enthaelt_skalierungsfaktoren():
-    keys = {p.key for p, _e in entity_plan.for_platform(
-        make_runtime(SCOPE_VERBOSE), entity_plan.PLATFORM_SENSOR
-    )}
+    keys = {
+        p.key
+        for p, _e in entity_plan.for_platform(
+            make_runtime(SCOPE_VERBOSE), entity_plan.PLATFORM_SENSOR
+        )
+    }
     assert "sunspec/103/W_SF" in keys
     assert "sunspec/120/pad" in keys
 
 
 def test_all_enthaelt_keine_skalierungsfaktoren():
-    keys = {p.key for p, _e in entity_plan.for_platform(
-        make_runtime(SCOPE_ALL), entity_plan.PLATFORM_SENSOR
-    )}
+    keys = {
+        p.key
+        for p, _e in entity_plan.for_platform(
+            make_runtime(SCOPE_ALL), entity_plan.PLATFORM_SENSOR
+        )
+    }
     assert not any(k.endswith("_SF") for k in keys)
     assert "sunspec/120/pad" not in keys
 
@@ -291,7 +381,7 @@ def test_verbose_enthaelt_batteriemodell_802():
         make_runtime(SCOPE_VERBOSE), entity_plan.PLATFORM_SENSOR
     )
     battery = [(p, e) for p, e in plan if p.key.startswith("sunspec/802/")]
-    assert battery, "Modell 802 fehlt in der Stufe verbose"
+    assert battery, "model 802 is missing at scope verbose"
     assert all(enabled for _p, enabled in battery)
 
 
@@ -305,26 +395,32 @@ def test_all_legt_batteriemodell_an_laesst_es_aber_aus():
 
 
 def test_verbose_enthaelt_den_update_zeitstempel():
-    keys = {p.key for p, _e in entity_plan.for_platform(
-        make_runtime(SCOPE_VERBOSE), entity_plan.PLATFORM_SENSOR
-    )}
+    keys = {
+        p.key
+        for p, _e in entity_plan.for_platform(
+            make_runtime(SCOPE_VERBOSE), entity_plan.PLATFORM_SENSOR
+        )
+    }
     assert "api/scb:update/Update:StatusTime" in keys
 
 
 def test_all_enthaelt_den_update_zeitstempel_nicht():
-    keys = {p.key for p, _e in entity_plan.for_platform(
-        make_runtime(SCOPE_ALL), entity_plan.PLATFORM_SENSOR
-    )}
+    keys = {
+        p.key
+        for p, _e in entity_plan.for_platform(
+            make_runtime(SCOPE_ALL), entity_plan.PLATFORM_SENSOR
+        )
+    }
     assert "api/scb:update/Update:StatusTime" not in keys
 
 
 def test_offiziell_deaktivierter_zaehler_ist_in_all_aus():
-    plan = dict(
-        (p.key, e)
+    plan = {
+        p.key: e
         for p, e in entity_plan.for_platform(
             make_runtime(SCOPE_ALL), entity_plan.PLATFORM_SENSOR
         )
-    )
+    }
     assert plan["api/scb:event/Event:ActiveErrorCnt"] is False
 
 
@@ -358,7 +454,7 @@ def test_kandidatenschluessel_sind_eindeutig():
 
 
 def test_stufenwechsel_braucht_keine_neueinrichtung():
-    """Der Umfang wird bei jedem Aufbau frisch ausgewertet, nicht eingefroren."""
+    """The scope is re-evaluated on every setup, never frozen."""
     runtime = make_runtime(SCOPE_MINIMAL)
     vorher = len(entity_plan.for_platform(runtime, entity_plan.PLATFORM_SENSOR))
     runtime.scope = SCOPE_ALL

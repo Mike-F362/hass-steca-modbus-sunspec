@@ -1,20 +1,18 @@
 """Katalog aller Web-API-Prozessdaten (pykoplenti).
 
-Grundlage ist die tatsächliche Modulstruktur des Geräts aus den
-Diagnosedaten der offiziellen "Kostal Plenticore"-Integration
-(`data.client.available_process_data`). Die Benennung orientiert sich an
-der offiziellen Integration, ist aber eingedeutscht.
+The basis is the device's actual module structure, taken from the
+diagnostics of the official "Kostal Plenticore" integration
+(`data.client.available_process_data`). Naming follows that integration.
 
-Verhalten wie bei der offiziellen Integration: Es werden Definitionen für
-*alle* Prozessdaten vorgehalten, aber nur ein Kernsatz ist nach der
-Einrichtung aktiv (`enabled_default=True`). Der Rest erscheint in Home
-Assistant als "deaktivierte Entitäten" und lässt sich per Klick
-einschalten. Das hält Entitätenliste und Recorder-Last klein, ohne Werte
-zu verstecken.
+Behaviour matches it too: definitions exist for *all* process data, but only
+a core set is enabled after setup (`enabled_default=True`). The rest shows up
+in Home Assistant as "disabled entities" and can be switched on with a click.
+That keeps the entity list and the recorder load small without hiding
+anything.
 
-Angelegt werden ausschließlich Sensoren, die das Gerät laut Discovery
-wirklich meldet – fehlt ein Prozessdatum, entsteht dafür auch keine Entity
-(kein "unavailable"-Rauschen).
+Sensors are only created for process data the device actually reports. What
+it never reports gets no entity, so there is no "unavailable" noise. Note
+that discovery is cumulative - see kostal_api.known_ids.
 """
 
 from __future__ import annotations
@@ -36,7 +34,7 @@ MODULE_VIRT = "_virt_"
 
 @dataclass(frozen=True)
 class ApiSensorDef:
-    """Definition eines Web-API-Sensors."""
+    """Definition of one web API sensor."""
 
     module_id: str
     data_id: str
@@ -47,15 +45,15 @@ class ApiSensorDef:
     icon: str | None = None
     diagnostic: bool = False
     enabled_default: bool = False
-    # Faktor auf den Rohwert (die Statistik-Endpunkte liefern Wh, wir
-    # zeigen kWh – wie die offizielle Integration).
+    # Factor applied to the raw value. The statistics endpoints return Wh
+    # and we display kWh, same as the official integration.
     factor: float | None = None
-    # Nachkommastellen fuer die Anzeige
+    # Decimal places for display
     precision: int = 1
 
     @property
     def key(self) -> str:
-        """Eindeutiger, stabiler Schluessel (auch fuer die unique_id)."""
+        """Unique, stable key - also used for the entity unique_id."""
         return f"{self.module_id}/{self.data_id}"
 
 
@@ -66,7 +64,7 @@ _HZ = ("Hz", "frequency", "measurement")
 _PCT = ("%", None, "measurement")
 _KWH = ("kWh", "energy", "total_increasing")
 
-# Statistik-Endpunkte liefern Wh -> kWh
+# Statistics endpoints return Wh -> kWh
 _WH_TO_KWH = 0.001
 
 
@@ -314,7 +312,7 @@ def _stat_block(
     total_enabled: bool = False,
     day_enabled: bool = False,
 ):
-    """Erzeugt Day/Month/Year/Total für einen Statistik-Endpunkt."""
+    """Build the Day/Month/Year/Total set for one statistics endpoint."""
     return (
         _energy(module_id, f"{basis}:Day", f"{label} day", enabled_default=day_enabled),
         _energy(module_id, f"{basis}:Month", f"{label} month"),
@@ -411,7 +409,7 @@ API_SENSOR_CATALOG: tuple[ApiSensorDef, ...] = (
 
 
 def catalog_by_module() -> dict[str, list[ApiSensorDef]]:
-    """Gruppiert den Katalog nach Modul."""
+    """Group the catalogue by module."""
     out: dict[str, list[ApiSensorDef]] = {}
     for definition in API_SENSOR_CATALOG:
         out.setdefault(definition.module_id, []).append(definition)
@@ -421,7 +419,7 @@ def catalog_by_module() -> dict[str, list[ApiSensorDef]]:
 def matching_definitions(
     available_by_module: dict[str, list[str]],
 ) -> list[ApiSensorDef]:
-    """Filtert den Katalog auf das, was das Gerät tatsächlich meldet."""
+    """Narrow the catalogue down to what the device actually reports."""
     return [
         d
         for d in API_SENSOR_CATALOG

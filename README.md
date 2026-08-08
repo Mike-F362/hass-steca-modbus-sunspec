@@ -1,6 +1,6 @@
 # Steca / Kostal SunSpec
 
-[![CI](https://github.com/Mike-F362/steca-modbus-sunspec/actions/workflows/ci.yml/badge.svg)](https://github.com/Mike-F362/steca-modbus-sunspec/actions/workflows/ci.yml)
+[![CI](https://github.com/Mike-F362/hass-steca-modbus-sunspec/actions/workflows/ci.yml/badge.svg)](https://github.com/Mike-F362/hass-steca-modbus-sunspec/actions/workflows/ci.yml)
 [![hacs](https://img.shields.io/badge/HACS-custom-41BDF5.svg)](https://hacs.xyz)
 
 Home Assistant integration for Steca inverters that speak standard SunSpec
@@ -183,6 +183,13 @@ run separately.
 
 See [CHANGELOG.md](CHANGELOG.md) for the version history, including the
 diagnoses that turned out to be wrong along the way.
+
+## Credits
+
+Developed with the assistance of Claude (Anthropic).
+
+Not affiliated with, endorsed by, or supported by Steca or Kostal. SunSpec is
+a trademark of the SunSpec Alliance.
 
 ## Licence
 

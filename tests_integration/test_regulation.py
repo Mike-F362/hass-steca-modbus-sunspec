@@ -1,6 +1,5 @@
 """End-to-End-Tests des Regelverhaltens in einer echten HA-Instanz."""
-import pytest
-from homeassistant.core import HomeAssistant
+
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 DOMAIN = "steca_modbus"
@@ -38,17 +37,15 @@ async def test_keine_drosselung_innerhalb_totband(
     entry = await _setup(hass, config_data)
     mock_writer.set_limit.reset_mock()
 
-    hass.states.async_set(GRID, "-4950")  # nur 50W über Ziel, Totband 84W
+    hass.states.async_set(GRID, "-4950")  # only 50 W above target, deadband 84 W
     await _controller(hass, entry)._run_cycle(force=True)
     await hass.async_block_till_done()
 
     mock_writer.set_limit.assert_not_awaited()
 
 
-async def test_schalter_aus_deaktiviert_am_wr(
-    hass, mock_api, mock_writer, config_data
-):
-    """Schalter AUS muss 40217=100 und 40221=0 schreiben."""
+async def test_schalter_aus_deaktiviert_am_wr(hass, mock_api, mock_writer, config_data):
+    """Switch OFF must write 40217=100 and 40221=0."""
     await _setup(hass, config_data)
 
     await hass.services.async_call(
@@ -84,7 +81,7 @@ async def test_schalter_aus_verhindert_regelung(
 
 
 async def test_schwelle_via_number_aendern(hass, mock_api, mock_writer, config_data):
-    """Schwelle im UI ändern → sofortige Neuberechnung, kein Absturz."""
+    """Change the threshold in the UI -> immediate recalculation, no crash."""
     await _setup(hass, config_data, grid_value="-6000")
     mock_writer.set_limit.reset_mock()
 
@@ -99,7 +96,7 @@ async def test_schwelle_via_number_aendern(hass, mock_api, mock_writer, config_d
     )
     await hass.async_block_till_done()
 
-    # Ziel jetzt 3500W statt 4900W → stärkere Drosselung als 84%
+    # Target is now 3500 W instead of 4900 W -> stronger curtailment than 84%
     mock_writer.set_limit.assert_awaited_once()
     assert mock_writer.set_limit.await_args.args[0] < 84
 
@@ -107,10 +104,10 @@ async def test_schwelle_via_number_aendern(hass, mock_api, mock_writer, config_d
 async def test_schwelle_aendern_mit_peak_null_kein_absturz(
     hass, mock_api, mock_writer, config_data
 ):
-    """Regressionstest: 'Division durch null' beim Ändern der Schwelle.
+    """Regression test: "division by zero" when changing the threshold.
 
-    Mit erkannter Geräte-Nennleistung (7000 W) greift der Fallback, die
-    Regelung arbeitet normal weiter – vor allem wirft sie nicht.
+    With the detected device rated power (7000 W) the fallback kicks in and
+    the controller keeps working normally - above all it does not raise.
     """
     bad = dict(config_data, peak_power_wp=0.0)
     await _setup(hass, bad, grid_value="-6000")
@@ -127,7 +124,7 @@ async def test_schwelle_aendern_mit_peak_null_kein_absturz(
     )
     await hass.async_block_till_done()
 
-    # Kein Crash; dank Fallback auf 7000 W wird korrekt gedrosselt
+    # No crash; thanks to the 7000 W fallback curtailment is correct
     status = hass.states.get("sensor.steca_test_regelungs_status")
     assert "peak_power_wp" not in status.state
     mock_writer.set_limit.assert_awaited_once()
@@ -173,7 +170,7 @@ async def test_manuelles_limit_schreibt(hass, mock_api, mock_writer, config_data
 
 
 async def test_null_prozent_ist_erlaubt(hass, mock_api, mock_writer, config_data):
-    """0 % muss schreibbar sein (vollständige Abregelung)."""
+    """0 % must be writable (complete curtailment)."""
     await _setup(hass, config_data)
     mock_writer.set_limit.reset_mock()
 
@@ -191,9 +188,9 @@ async def test_null_prozent_ist_erlaubt(hass, mock_api, mock_writer, config_data
 async def test_peak_power_null_faellt_auf_nennleistung_zurueck(
     hass, mock_api, mock_writer, config_data
 ):
-    """Regressionstest: peak_power_wp=0 darf die Regelung nicht lahmlegen.
+    """Regression test: peak_power_wp=0 must not stall the controller.
 
-    Statt einer Division durch Null wird die vom Gerät gemeldete
+    Instead of dividing by zero, the value reported by the device
     Nennwirkleistung (7000 W) verwendet.
     """
     bad = dict(config_data, peak_power_wp=0.0)
@@ -202,11 +199,11 @@ async def test_peak_power_null_faellt_auf_nennleistung_zurueck(
     controller = _controller(hass, entry)
     assert controller.config.peak_power_wp == 7000.0
 
-    # Ziel-Einspeisegrenze wird damit korrekt berechnet: 7000 * 70 % = 4900 W
+    # The target export limit is computed correctly: 7000 * 70 % = 4900 W
     ziel = hass.states.get("sensor.steca_test_ziel_einspeisegrenze")
     assert float(ziel.state) == 4900.0
 
-    # und die Regelung greift tatsächlich
+    # and the controller actually engages
     mock_writer.set_limit.reset_mock()
     hass.states.async_set(GRID, "-6000")
     await controller._run_cycle(force=True)
@@ -217,7 +214,7 @@ async def test_peak_power_null_faellt_auf_nennleistung_zurueck(
 async def test_peak_power_null_ohne_geraetewert_bleibt_inaktiv(
     hass, mock_api, mock_writer, config_data
 ):
-    """Kein Gerätewert verfügbar → Regelung inaktiv, aber kein Absturz."""
+    """No device value available -> controller inactive, but no crash."""
     mock_api.nominal_power_w = None
     bad = dict(config_data, peak_power_wp=0.0)
     entry = await _setup(hass, bad, grid_value="-6000")

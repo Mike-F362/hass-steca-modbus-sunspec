@@ -1,36 +1,35 @@
-"""SunSpec-Modelldefinitionen (Register-Layouts) für die per Scan gefundenen
-Modelltabellen des Steca-Wechselrichters.
+"""SunSpec model definitions (register layouts) for the model tables
+found on the Steca inverter by the register scan.
 
-Quellen:
-- Modell 1   (Common):    SunSpec Common Model Specification (Standard-Layout)
-- Modell 103 (Inverter):  test_scripts/sunspec_profiles.py (live am Gerät
+Sources:
+- model 1   (common):    SunSpec Common Model Specification (standard layout)
+- model 103 (inverter):  test_scripts/sunspec_profiles.py, verified live on
                            verifiziert, siehe test_scripts/test_123.py)
-- Modell 120 (Nameplate): test_scripts/STP60_SHP75_STPS60-SunSpec_Modbus-TI-en-15.pdf,
+- model 120 (nameplate): STP60_SHP75_STPS60-SunSpec_Modbus-TI-en-15.pdf,
                            Abschnitt 5.2.5 "Table IC 120"
-- Modell 160 (MPPT):      offizielle SunSpec-Modelldefinition
+- model 160 (MPPT):      official SunSpec model definition
                            (github.com/sunspec/models, smdx_00160.xml) sowie
                            test_scripts/sunspec-implementation-technical-note_.pdf
                            (SolarEdge, Abschnitt "Multiple MPPT Inverter
                            Extension Model") zur Kreuzvalidierung
-- Modell 802 (Battery):   offizielle SunSpec-Modelldefinition
+- model 802 (battery):   official SunSpec model definition
                            (github.com/sunspec/models, smdx_00802.xml)
 
-Modell 123 (Immediate Controls) wird hier bewusst NICHT aufgenommen: Es ist
-am Gerät nicht zuverlässig lesbar und wird bereits von const.py/modbus_writer.py
-(rein schreibend über die empirisch bestätigten Register 40217/40221)
-abgedeckt.
+Model 123 (Immediate Controls) is deliberately NOT included here. It is
+not reliably readable on the device and modbus_writer.py already covers
+it, write-only, through the verified registers 40217/40221.
 
-Alle Offsets sind Wort-Offsets relativ zum ersten Datenregister eines
-Modells, also relativ zu der Adresse, die unmittelbar auf das L-Register
-(Länge) folgt - identisch zur Zählweise in test_123.py (current_register
-nach `current_register += 2`).
+All offsets are word offsets relative to a model's first data register,
+i.e. relative to the address right after the L (length) register - the
+same counting test_123.py uses (current_register after
+`current_register += 2`).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-# --- SunSpec "nicht implementiert" Sentinel-Werte pro Typ ------------------
+# --- SunSpec "not implemented" sentinel values per type -------------------
 _NAN_UINT16 = 0xFFFF
 _NAN_INT16 = -0x8000
 _NAN_UINT32 = 0xFFFFFFFF
@@ -40,14 +39,14 @@ _NAN_SUNSSF = -0x8000
 
 @dataclass(frozen=True)
 class SunSpecPoint:
-    """Ein einzelnes SunSpec-Register (bzw. Registerpaar/-block)."""
+    """One SunSpec register, or register pair/block."""
 
     key: str
     offset: int
     type: str  # uint16, int16, acc16, enum16, bitfield16, sunssf,
     #             uint32, int32, acc32, bitfield32, float32, string, count, pad
     length: int = 1
-    sf: str | None = None  # Name des zugehörigen Skalierungsfaktor-Punkts
+    sf: str | None = None  # name of the associated scale-factor point
     name: str = ""
     description: str = ""
     unit: str | None = None
@@ -59,7 +58,7 @@ class SunSpecPoint:
 
 @dataclass(frozen=True)
 class SunSpecModel:
-    """Layout eines SunSpec-Modells (Fixblock + optionaler Wiederholblock)."""
+    """Layout of a SunSpec model: fixed block plus optional repeating block."""
 
     model_id: int
     key: str
@@ -68,14 +67,14 @@ class SunSpecModel:
     points: tuple[SunSpecPoint, ...]
     repeating_points: tuple[SunSpecPoint, ...] = ()
     repeating_length: int = 0
-    count_field: str | None = None  # Punkt im Fixblock, der die Anzahl N der
-    # Wiederholblöcke enthält (z. B. "N" bei Modell 160)
+    count_field: str | None = None  # point in the fixed block holding the
+    # number N of repeating blocks (e.g. "N" in model 160)
     diagnostic: bool = False
     enabled_default: bool = True
 
 
 # ============================================================================
-# Modell 1 - Common Model (Hersteller/Modell/Version/Seriennummer)
+# Model 1 - common model (manufacturer/model/version/serial)
 # ============================================================================
 MODEL_1 = SunSpecModel(
     model_id=1,
@@ -126,7 +125,7 @@ MODEL_1 = SunSpecModel(
             "string",
             16,
             name="Serial number",
-            description="Geräte-Seriennummer",
+            description="Device serial number",
             diagnostic=True,
         ),
         SunSpecPoint(
@@ -135,7 +134,7 @@ MODEL_1 = SunSpecModel(
             "uint16",
             1,
             name="Device address",
-            description="Modbus-Geräteadresse (Unit-ID)",
+            description="Modbus device address (unit id)",
             diagnostic=True,
             enabled_default=False,
         ),
@@ -144,8 +143,8 @@ MODEL_1 = SunSpecModel(
 
 
 # ============================================================================
-# Modell 103 - Inverter (Three Phase), Integer + Skalierungsfaktor
-# Live am Gerät verifiziert (siehe Ausgabe test_123.py, Register 40072ff.)
+# Model 103 - inverter (three phase), integer plus scale factor
+# Verified live on the device (test_123.py output, register 40072 onwards)
 # ============================================================================
 MODEL_103 = SunSpecModel(
     model_id=103,
@@ -470,8 +469,8 @@ MODEL_103 = SunSpecModel(
 
 
 # ============================================================================
-# Modell 120 - Inverter Controls Nameplate Ratings
-# Quelle: STP60_SHP75_STPS60-SunSpec_Modbus-TI-en-15.pdf, Abschnitt 5.2.5
+# Model 120 - inverter controls nameplate ratings
+# Source: STP60_SHP75_STPS60-SunSpec_Modbus-TI-en-15.pdf, section 5.2.5
 # ============================================================================
 MODEL_120 = SunSpecModel(
     model_id=120,
@@ -649,9 +648,9 @@ MODEL_120 = SunSpecModel(
 
 
 # ============================================================================
-# Modell 160 - Multiple MPPT Inverter Extension
-# Quelle: offizielle SunSpec-Modelldefinition (smdx_00160.xml), Fixblock 8
-# Register + N Wiederholblöcke à 20 Register (N über Feld "N" im Fixblock)
+# Model 160 - multiple MPPT inverter extension
+# Source: official SunSpec model definition (smdx_00160.xml). Fixed block
+# of 8 registers plus N repeating blocks of 20 (N from field "N")
 # ============================================================================
 _MPPT_DC_ST_SYMBOLS = {
     1: "OFF",
@@ -788,10 +787,10 @@ MODEL_160 = SunSpecModel(
 
 
 # ============================================================================
-# Modell 802 - Battery Base Model
-# Quelle: offizielle SunSpec-Modelldefinition (smdx_00802.xml)
-# Nach Nutzerentscheid: anlegen, aber standardmäßig deaktiviert (der Steca
-# hat vermutlich keinen Batteriespeicher - Modell wird nur vorgehalten).
+# Model 802 - battery base model
+# Source: official SunSpec model definition (smdx_00802.xml)
+# Created but disabled by default: the Steca has no battery, so the
+# model is only carried for completeness.
 # ============================================================================
 _BATTERY_CHAST_SYMBOLS = {
     1: "OFF",
@@ -1077,7 +1076,7 @@ MODEL_802 = SunSpecModel(
 )
 
 
-# Modelle, die aktiv unterstützt/decodiert werden.
+# Models that are actively supported and decoded.
 SUNSPEC_MODELS: dict[int, SunSpecModel] = {
     1: MODEL_1,
     103: MODEL_103,
@@ -1086,6 +1085,6 @@ SUNSPEC_MODELS: dict[int, SunSpecModel] = {
     802: MODEL_802,
 }
 
-# Modelle, die im Registerscan bewusst übersprungen werden (bereits an
-# anderer Stelle behandelt bzw. nicht zuverlässig lesbar).
+# Models deliberately skipped during the register scan - handled
+# elsewhere, or not reliably readable.
 SKIP_MODELS: frozenset[int] = frozenset({123})

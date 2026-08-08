@@ -18,7 +18,7 @@ against `options`. A state outside that contract raises a ValueError and the
 entity dies. Every value therefore passes `_coerce_*` before it is reported:
 enum states must be one of the declared options, numeric device classes must
 be numbers, and anything else becomes None ("unknown") with the undecoded
-value kept in the `rohwert` attribute so the case stays diagnosable.
+value kept in the `raw_value` attribute so the case stays diagnosable.
 """
 
 from __future__ import annotations
@@ -164,7 +164,7 @@ def _state_class(value: str | None):
         return None
 
 
-def _state_class_fuer_point(point: SunSpecPoint):
+def _state_class_for_point(point: SunSpecPoint):
     if point.symbols or point.device_class is None:
         return None
     if point.device_class in _MEASUREMENT_DEVICE_CLASSES:
@@ -174,7 +174,7 @@ def _state_class_fuer_point(point: SunSpecPoint):
     return None
 
 
-def _skaliere(value: Any, factor: float, precision: int) -> Any:
+def _scale(value: Any, factor: float, precision: int) -> Any:
     """Apply factor and rounding; non-numbers pass through unchanged."""
     if value is None:
         return None
@@ -194,7 +194,7 @@ class _SafeStateMixin:
     value outside `options`, a string on a numeric device class, a
     non-numeric value on a numeric state class - becomes None. The rejected
     value is exposed through `state_problem` so the platform can put it in
-    the `rohwert` attribute rather than silently dropping it.
+    the `raw_value` attribute rather than silently dropping it.
     """
 
     def _raw_state(self) -> Any:
@@ -350,14 +350,14 @@ class CombinedSensor(_StecaSensorBase):
             self._def.sunspec_field,
             self._def.sunspec_module_index,
         )
-        return _skaliere(roh, self._def.sunspec_factor, self._def.precision)
+        return _scale(roh, self._def.sunspec_factor, self._def.precision)
 
     @property
     def _wert_api(self) -> Any:
         if not self._hat_api:
             return None
         roh = self._api_raw(self._def.api_key)
-        return _skaliere(roh, self._def.api_factor, self._def.precision)
+        return _scale(roh, self._def.api_factor, self._def.precision)
 
     def _raw_state(self) -> Any:
         wert = self._wert_sunspec
@@ -371,21 +371,21 @@ class CombinedSensor(_StecaSensorBase):
         wert_api = self._wert_api
 
         if wert_sunspec is not None:
-            quelle = f"SunSpec Modbus, Modell {self._def.sunspec_model}"
+            source = f"SunSpec Modbus, model {self._def.sunspec_model}"
         elif wert_api is not None:
-            quelle = f"Web-API (pykoplenti), {self._def.api_key}"
+            source = f"Web API (pykoplenti), {self._def.api_key}"
         else:
-            quelle = "keine Quelle verfügbar"
+            source = "no source available"
 
         attrs: dict[str, Any] = {
-            "quelle": quelle,
-            "vorrang": "Modbus/SunSpec",
-            "wert_modbus": wert_sunspec,
-            "wert_web_api": wert_api,
+            "source": source,
+            "priority": "Modbus/SunSpec",
+            "value_modbus": wert_sunspec,
+            "value_web_api": wert_api,
         }
         problem = self.state_problem
         if problem is not None:
-            attrs["rohwert"] = problem
+            attrs["raw_value"] = problem
         return attrs
 
 
@@ -422,17 +422,17 @@ class ApiSensor(_StecaSensorBase):
 
     def _raw_state(self) -> Any:
         roh = self._api_raw(self._def.key)
-        return _skaliere(roh, self._def.factor or 1.0, self._def.precision)
+        return _scale(roh, self._def.factor or 1.0, self._def.precision)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         attrs: dict[str, Any] = {
-            "quelle": "Web-API (pykoplenti)",
-            "prozessdatum": self._def.key,
+            "source": "Web API (pykoplenti)",
+            "process_datum": self._def.key,
         }
         problem = self.state_problem
         if problem is not None:
-            attrs["rohwert"] = problem
+            attrs["raw_value"] = problem
         return attrs
 
 
@@ -490,13 +490,13 @@ class ModbusSetpointSensor(_StecaSensorBase):
     def extra_state_attributes(self) -> dict[str, Any]:
         api_value = self._api_value
         return {
-            "quelle": (
+            "source": (
                 f"Web-API ({self.API_KEY})"
                 if api_value is not None
-                else "zuletzt geschriebener Wert (Register 40217 ist write-only)"
+                else "last written value (register 40217 is write-only)"
             ),
-            "wert_web_api": api_value,
-            "zuletzt_geschrieben": self._written_value,
+            "value_web_api": api_value,
+            "last_written": self._written_value,
         }
 
 
@@ -520,9 +520,9 @@ class TargetExportSensor(_StecaSensorBase):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         return {
-            "quelle": "Berechnung (Wp × Schwelle%)",
+            "source": "calculated (Wp x threshold%)",
             "peak_power_wp": self._controller.config.peak_power_wp,
-            "schwelle_pct": self._controller.config.feedin_limit_percent,
+            "threshold_pct": self._controller.config.feedin_limit_percent,
         }
 
 
@@ -549,29 +549,29 @@ class RegulationStatusSensor(_StecaSensorBase):
         controller = self._controller
 
         attrs = {
-            "quelle": "Regelung (intern)",
-            "netz_sensor": cfg.grid_sensor_entity_id,
-            "vorzeichen_invertiert": cfg.invert_grid_sign,
-            "anlagenleistung_wp": cfg.peak_power_wp,
-            "schwelle_pct": cfg.feedin_limit_percent,
-            "ziel_einspeisung_w": round(controller.target_export_w, 1),
-            "totband_w": round(max(cfg.peak_power_wp * 0.012, cfg.deadband_w), 1),
+            "source": "regulation (internal)",
+            "grid_sensor": cfg.grid_sensor_entity_id,
+            "sign_inverted": cfg.invert_grid_sign,
+            "plant_power_wp": cfg.peak_power_wp,
+            "threshold_pct": cfg.feedin_limit_percent,
+            "target_export_w": round(controller.target_export_w, 1),
+            "deadband_w": round(max(cfg.peak_power_wp * 0.012, cfg.deadband_w), 1),
             "gain": cfg.gain,
             "min_limit_pct": cfg.min_setpoint_percent,
-            "regelung_aktiv": control.regulation_enabled if control else None,
+            "regulation_active": control.regulation_enabled if control else None,
             # This is the last value we successfully WROTE, not a reading -
             # the register is write-only. If writes are failing it therefore
             # still shows the last value that actually got through.
-            "aktuelles_wr_limit_pct": control.current_setpoint_pct if control else None,
+            "current_limit_pct": control.current_setpoint_pct if control else None,
         }
 
         # Write-path health, so a failing curtailment is visible in the UI
         # instead of only in the log.
-        attrs["schreibfehler_in_folge"] = getattr(controller, "write_failures", 0)
-        attrs["schreiben_moeglich"] = not getattr(controller, "write_blocked", False)
+        attrs["consecutive_write_failures"] = getattr(controller, "write_failures", 0)
+        attrs["write_possible"] = not getattr(controller, "write_blocked", False)
         if writer is not None:
-            attrs["schreibstrategie"] = (
-                getattr(writer, "strategy", None) or "noch nicht ermittelt"
+            attrs["write_strategy"] = (
+                getattr(writer, "strategy", None) or "not determined yet"
             )
         return attrs
 
@@ -595,7 +595,7 @@ class AvailableIdsSensor(_StecaSensorBase):
         self._attr_entity_registry_enabled_default = enabled
 
     def _raw_state(self) -> str:
-        return self._api.ac_power_source or "nicht erkannt"
+        return self._api.ac_power_source or "not detected"
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -608,19 +608,19 @@ class AvailableIdsSensor(_StecaSensorBase):
             else []
         )
         return {
-            "quelle": "Web-API (pykoplenti), alle Module",
-            "anzahl": len(ids),
-            "module": {m: len(i) for m, i in sorted(by_module.items())},
-            "angelegte_api_sensoren": len(sensor_defs),
-            "gefundene_sunspec_modelle": sunspec_modelle,
+            "source": "Web API (pykoplenti), all modules",
+            "count": len(ids),
+            "modules": {m: len(i) for m, i in sorted(by_module.items())},
+            "api_sensors_created": len(sensor_defs),
+            "sunspec_models_found": sunspec_modelle,
             "entity_umfang": getattr(self._runtime, "scope", None),
-            "verfuegbare_ids": ids,
-            "ids_je_modul": by_module,
-            "hinweis": (
-                "Passende ID für die AC-Wirkleistung heraussuchen und unter "
-                "Einstellungen → Geräte & Dienste → Konfigurieren im Feld "
-                "'AC-Leistungs-ID' eintragen (Schreibweise 'modul/id', "
-                "z. B. 'devices:local:ac/P')."
+            "available_ids": ids,
+            "ids_by_module": by_module,
+            "hint": (
+                "Pick the right id for AC active power and enter it under "
+                "Settings > Devices & Services > Configure, field "
+                "'AC power id' (notation 'module/id', "
+                "e.g. 'devices:local:ac/P')."
             ),
         }
 
@@ -664,7 +664,7 @@ class SunSpecPointSensor(_StecaSensorBase):
         self._attr_unique_id = f"{entry.entry_id}_sunspec_{model_id}_{point.key}"
         self._attr_native_unit_of_measurement = point.unit
         self._attr_device_class = _device_class(point.device_class, point.symbols)
-        self._attr_state_class = _state_class_fuer_point(point)
+        self._attr_state_class = _state_class_for_point(point)
         if point.symbols:
             self._attr_options = sorted(set(point.symbols.values()))
         self._attr_entity_registry_enabled_default = enabled
@@ -677,18 +677,18 @@ class SunSpecPointSensor(_StecaSensorBase):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         attrs: dict[str, Any] = {
-            "quelle": f"SunSpec Modbus, Modell {self._model_id}",
-            "beschreibung": self._point.description,
+            "source": f"SunSpec Modbus, model {self._model_id}",
+            "description": self._point.description,
         }
         # For enums the decoder already dropped unmapped values; expose the
         # register content so an unknown code can still be identified.
         if self._point.symbols and self._raw_state() is None:
             undecoded = self._sunspec_undecoded(self._model_id, self._point.key)
             if undecoded is not None:
-                attrs["rohwert"] = undecoded
+                attrs["raw_value"] = undecoded
         problem = self.state_problem
         if problem is not None:
-            attrs["rohwert"] = problem
+            attrs["raw_value"] = problem
         return attrs
 
 
@@ -715,7 +715,7 @@ class SunSpecMpptSensor(_StecaSensorBase):
         )
         self._attr_native_unit_of_measurement = point.unit
         self._attr_device_class = _device_class(point.device_class, point.symbols)
-        self._attr_state_class = _state_class_fuer_point(point)
+        self._attr_state_class = _state_class_for_point(point)
         if point.symbols:
             self._attr_options = sorted(set(point.symbols.values()))
         self._attr_entity_registry_enabled_default = (
@@ -731,16 +731,16 @@ class SunSpecMpptSensor(_StecaSensorBase):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         attrs: dict[str, Any] = {
-            "quelle": "SunSpec Modbus, Modell 160 (MPPT)",
-            "beschreibung": self._point.description,
+            "source": "SunSpec Modbus, model 160 (MPPT)",
+            "description": self._point.description,
         }
         if self._point.symbols and self._raw_state() is None:
             undecoded = self._sunspec_undecoded(
                 160, self._point.key, self._module_index
             )
             if undecoded is not None:
-                attrs["rohwert"] = undecoded
+                attrs["raw_value"] = undecoded
         problem = self.state_problem
         if problem is not None:
-            attrs["rohwert"] = problem
+            attrs["raw_value"] = problem
         return attrs

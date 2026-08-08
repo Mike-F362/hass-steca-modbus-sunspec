@@ -3,6 +3,10 @@
 line-length = 88
 target-version = "py312"
 
+# Ad-hoc diagnostic scripts run by hand against the real inverter. They are
+# not part of the shipped component and are kept as written during debugging.
+extend-exclude = ["test_scripts"]
+
 [lint]
 select = [
     "E", "W",    # pycodestyle
@@ -27,8 +31,10 @@ ignore = [
 
 [lint.per-file-ignores]
 # Tests document device behaviour and keep long literal frames readable.
-"tests/*" = ["E501"]
-"test_scripts/*" = ["E501", "T201"]
+# RUF012: the fake/stub classes deliberately use plain mutable class
+# attributes; ClassVar annotations would only add noise there.
+"tests/*" = ["E501", "RUF012"]
+"tests_integration/*" = ["E501", "RUF012"]
 
 [lint.isort]
 force-sort-within-sections = true

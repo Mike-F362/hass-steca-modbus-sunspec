@@ -1,12 +1,12 @@
-"""pykoplenti-Wrapper für die Steca/Kostal Web-API.
+"""pykoplenti wrapper for the Steca/Kostal web API.
 
-WICHTIG – Modulstruktur der Prozessdaten
+IMPORTANT - module structure of the process data
 ========================================
 Die Kostal/Steca-Web-API gruppiert Prozessdaten in *Module*. Die AC-Ausgangs-
 leistung liegt NICHT im Modul `devices:local`, sondern in `devices:local:ac`.
 
-Belegt durch die Diagnosedaten der parallel eingerichteten offiziellen
-"Kostal Plenticore"-Integration am selben Gerät
+Evidenced by the diagnostics of the official Kostal Plenticore
+integration set up in parallel on the same device
 (Diagnosedaten/config_entry-kostal_plenticore-*.json, Feld
 `data.client.available_process_data`):
 
@@ -22,16 +22,16 @@ Belegt durch die Diagnosedaten der parallel eingerichteten offiziellen
     devices:local:pv2 -> I, P, U
     scb:event         -> ErrMc, ErrSFH, Event:ActiveErrorCnt, ...
 
-Frühere Versionen haben ausschließlich `devices:local` nach `InvOut_P` /
-`Inverter:P_AC` durchsucht. Beides existiert dort nicht -> die Erkennung
-schlug immer fehl, `ac_power` blieb `None` und der Sensor
-`sensor.*_wr_ausgangsleistung_ac` stand dauerhaft auf "unbekannt".
+Earlier versions searched only `devices:local` for `InvOut_P` /
+`Inverter:P_AC`. Neither exists there, so detection always failed,
+`ac_power` stayed `None` and the sensor
+`sensor.*_ac_output_power` was permanently "unknown".
 
-Deshalb sind Kandidaten, Discovery und Datenabruf hier durchgängig
-*modul-qualifiziert*. Qualifizierte IDs werden als "modul/id" geschrieben
-(z. B. "devices:local:ac/P") – als Trennzeichen dient bewusst "/" und nicht
-":", weil sowohl Modulnamen als auch IDs selbst Doppelpunkte enthalten
-(z. B. `devices:local:ac` bzw. `Inverter:State`).
+Candidates, discovery and the cyclic fetch are therefore consistently
+*module-qualified*. Qualified ids are written as "module/id"
+(e.g. "devices:local:ac/P"). The separator is deliberately "/" and not
+":", because module names and ids both contain colons themselves
+(`devices:local:ac` and `Inverter:State` respectively).
 """
 
 from __future__ import annotations
@@ -51,20 +51,20 @@ MODULE_LOCAL = "devices:local"
 MODULE_AC = "devices:local:ac"
 MODULE_EVENT = "scb:event"
 
-# Trennzeichen für modul-qualifizierte IDs ("devices:local:ac/P")
+# Separator for module-qualified ids ("devices:local:ac/P")
 QUALIFIER_SEP = "/"
 
-# Immer abgefragte Prozessdaten aus devices:local
+# Process data always fetched from devices:local
 IDS_LOCAL = ["LimitEvuAbs", "LimitEvuRel", "Grid_P", "Dc_P"]
 IDS_EVENT = ["ErrMc"]
 
-# Kandidaten für die AC-Wirkleistung als (modul, id) in Prioritätsreihenfolge.
+# Candidates for AC active power as (module, id), in priority order.
 #
-# `devices:local:ac/P` zuerst, weil die offizielle Home-Assistant-Integration
-# "kostal_plenticore" genau dieses Paar als "AC Power – output power of the
-# inverter" verwendet. `InvOut_P` im selben Modul ist die Alternative auf
-# Firmwares, die `P` nicht führen. Die `devices:local`-Einträge sind reine
-# Altlast-Fallbacks für abweichende Firmwares.
+# `devices:local:ac/P` first, because the official Home Assistant
+# integration "kostal_plenticore" uses exactly that pair as "AC Power -
+# output power of the inverter". `InvOut_P` in the same module is the
+# alternative on firmwares without `P`. The `devices:local` entries are
+# legacy fallbacks for deviating firmwares.
 AC_POWER_CANDIDATES: list[tuple[str, str]] = [
     (MODULE_AC, "P"),
     (MODULE_AC, "InvOut_P"),
@@ -74,10 +74,10 @@ AC_POWER_CANDIDATES: list[tuple[str, str]] = [
     (MODULE_LOCAL, "P_AC"),
 ]
 
-# Rückwärtskompatibler Alias: nur die reinen ID-Namen der Kandidaten.
+# Backwards-compatible alias: the bare id names of the candidates.
 IDS_AC_POWER_CANDIDATES = [data_id for _mod, data_id in AC_POWER_CANDIDATES]
 
-# Kandidaten für die Nennwirkleistung des Wechselrichters (Setting, nicht Prozessdatum)
+# Candidates for the inverter's nominal power (a setting, not process data)
 NOMINAL_POWER_CANDIDATES = [
     "Properties:InverterNominalPower",
     "Properties:PowerMax",
@@ -115,7 +115,7 @@ def _als_zahl(pd: Any) -> float | None:
     """Wandelt ein Prozessdatum in eine Zahl (oder None).
 
     Nicht alle Prozessdaten sind numerisch (z. B. `Update:Version`); solche
-    Werte werden unverändert als Text durchgereicht.
+    values are passed through unchanged as text.
     """
     if pd is None:
         return None
@@ -146,10 +146,10 @@ class KostalApiReader:
         self._ac_power_id_override = (ac_power_id_override or "").strip() or None
         self.device_info: dict[str, str] = {}
         self.nominal_power_w: float | None = None
-        # Alle verfügbaren Prozessdaten, modul-qualifiziert ("modul/id").
-        # Wird für Diagnose-Sensor und Options-Flow nach außen gegeben.
+        # All available process data, module-qualified ("module/id").
+        # Exposed for the diagnostic sensor and the options flow.
         self.available_ids: list[str] = []
-        # Rohform: {modul: [ids]}
+        # Raw form: {module: [ids]}
         self.available_by_module: dict[str, list[str]] = {}
         # Sensor definitions this device can actually serve; sensor.py uses
         # them to create only matching entities.
@@ -177,7 +177,7 @@ class KostalApiReader:
         return self._client
 
     async def async_connect(self) -> None:
-        """Login, Geräteinfo lesen, verfügbare IDs und Nennleistung ermitteln."""
+        """Log in, read device info, available ids and the nominal power."""
         client = await self._ensure_client()
 
         try:
@@ -205,8 +205,8 @@ class KostalApiReader:
     async def _discover_ac_power_id(self, client: ApiClient) -> None:
         """Ermittelt Modul + ID, unter denen die AC-Wirkleistung geliefert wird."""
         try:
-            # get_process_data() nimmt KEIN Modul-Argument – es liefert ein
-            # Mapping[modul_id, Iterable[prozessdaten_id]] über ALLE Module.
+            # get_process_data() takes NO module argument - it returns a
+            # Mapping[module_id, Iterable[process_data_id]] across ALL modules.
             all_data = await client.get_process_data()
         except Exception as err:
             _LOGGER.warning("ID-Discovery fehlgeschlagen: %s", err)
@@ -228,12 +228,12 @@ class KostalApiReader:
         remembered = _by_module(self.known_ids)
         self.sensor_defs = matching_definitions(remembered)
 
-        nur_erinnert = sorted(self.known_ids - set(self.available_ids))
-        if nur_erinnert:
+        only_remembered = sorted(self.known_ids - set(self.available_ids))
+        if only_remembered:
             _LOGGER.debug(
                 "Process data not advertised in this run but kept from an "
                 "earlier one: %s",
-                ", ".join(nur_erinnert),
+                ", ".join(only_remembered),
             )
 
         _LOGGER.info(
@@ -254,14 +254,14 @@ class KostalApiReader:
                 ", ".join(unbekannt),
             )
 
-        # 1. Manuell konfigurierte ID hat Vorrang
+        # 1. A manually configured id wins
         if self._ac_power_id_override:
-            # Override ungültig -> bewusst NICHT auf Auto-Erkennung zurückfallen,
-            # sonst bliebe die Fehlkonfiguration unbemerkt.
+            # Invalid override -> deliberately do NOT fall back to auto
+            # detection, or the misconfiguration would go unnoticed.
             self._apply_override(by_module)
             return
 
-        # 2. Bekannte (Modul, ID)-Kandidaten durchprobieren
+        # 2. Try the known (module, id) candidates
         for module_id, data_id in AC_POWER_CANDIDATES:
             if data_id in by_module.get(module_id, []):
                 self._ac_power_module = module_id
@@ -269,7 +269,7 @@ class KostalApiReader:
                 _LOGGER.info("AC power id found: %s", qualify(module_id, data_id))
                 return
 
-        # 3. Heuristik über alle Module: etwas, das nach AC-Wirkleistung aussieht
+        # 3. Heuristic across all modules: anything that looks like AC power
         heuristic = [
             qualify(module_id, data_id)
             for module_id, ids in sorted(by_module.items())
@@ -287,14 +287,14 @@ class KostalApiReader:
         )
 
     def _apply_override(self, by_module: dict[str, list[str]]) -> bool:
-        """Wendet eine manuell konfigurierte AC-ID an. True bei Erfolg."""
+        """Apply a manually configured AC id. True on success."""
         override = self._ac_power_id_override
         if not override:
             return False
 
         module_id, data_id = split_qualified(override)
 
-        # a) Voll qualifiziert ("devices:local:ac/P")
+        # a) Fully qualified ("devices:local:ac/P")
         if module_id is not None:
             if data_id in by_module.get(module_id, []):
                 self._ac_power_module = module_id
@@ -308,7 +308,7 @@ class KostalApiReader:
             )
             return False
 
-        # b) Nur ID angegeben -> Module in Kandidaten-Priorität, dann alle übrigen
+        # b) Bare id -> candidate modules first, then all remaining ones
         preferred: list[str] = []
         for mod, _data_id in AC_POWER_CANDIDATES:
             if mod not in preferred:
@@ -333,7 +333,7 @@ class KostalApiReader:
         return False
 
     async def _discover_nominal_power(self, client: ApiClient) -> None:
-        """Liest die Nennwirkleistung des WR (z. B. 7000 W) aus den Settings."""
+        """Read the inverter's nominal power (e.g. 7000 W) from the settings."""
         for candidate in NOMINAL_POWER_CANDIDATES:
             try:
                 result = await client.get_setting_values(MODULE_LOCAL, [candidate])
@@ -363,11 +363,11 @@ class KostalApiReader:
     # ── Datenabruf ────────────────────────────────────────────────────────
 
     def _requested_by_module(self) -> dict[str, list[str]]:
-        """Baut {modul: [ids]} für den zyklischen Abruf.
+        """Build {module: [ids]} for the cyclic fetch.
 
-        Abgefragt wird alles, wofür es eine Sensordefinition gibt und was
-        das Gerät auch meldet – plus die Basiswerte, die die Regelung
-        braucht, selbst wenn der zugehörige Sensor deaktiviert ist.
+        Everything with a sensor definition that the device also reports is
+        fetched, plus the base values the regulation needs even when the
+        corresponding sensor is disabled.
         """
         requested: dict[str, list[str]] = {}
 
@@ -376,17 +376,17 @@ class KostalApiReader:
             if data_id not in ids:
                 ids.append(data_id)
 
-        # Basiswerte für die Regelung – immer, unabhängig vom Sensorkatalog
+        # Base values for the regulation - always, regardless of the catalogue
         for data_id in IDS_LOCAL:
             add(MODULE_LOCAL, data_id)
         for data_id in IDS_EVENT:
             add(MODULE_EVENT, data_id)
 
-        # Erkannte AC-Leistungsquelle
+        # Detected AC power source
         if self._ac_power_module and self._ac_power_id:
             add(self._ac_power_module, self._ac_power_id)
 
-        # Alles, wofür Sensoren existieren
+        # Everything that has a sensor
         for definition in self.sensor_defs:
             add(definition.module_id, definition.data_id)
 
@@ -406,25 +406,25 @@ class KostalApiReader:
         try:
             results = await fetch_all()
         except Exception:
-            # Session evtl. abgelaufen -> einmal neu anmelden und wiederholen
+            # Session may have expired -> log in once more and retry
             await client.login(self._password)
             results = await fetch_all()
 
         data: dict[str, Any] = {}
 
-        # 1. Alle gelesenen Werte unter modul-qualifiziertem Key ablegen.
-        #    Das ist der Schlüssel, den die Sensoren verwenden.
+        # 1. Store every value read under its module-qualified key.
+        #    That is the key the sensors use.
         for module_id, werte in results.items():
             for data_id, pd in werte.items():
                 data[qualify(module_id, data_id)] = _als_zahl(pd)
 
-        # 2. Basiswerte der Regelung zusätzlich unter der reinen ID
-        #    (Rückwärtskompatibilität: Regler und Altsensoren nutzen diese).
+        # 2. Base values also under the bare id, for backwards
+        #    compatibility: the controller and older sensors use those.
         local_data = results.get(MODULE_LOCAL, {})
         for key in IDS_LOCAL:
             data[key] = _als_zahl(local_data.get(key))
 
-        # 3. AC-Wirkleistung unter einheitlichem Key, egal aus welchem Modul
+        # 3. AC active power under a uniform key, whatever module it came from
         ac_value: Any = None
         if self._ac_power_module and self._ac_power_id:
             ac_value = _als_zahl(
@@ -432,17 +432,17 @@ class KostalApiReader:
             )
         data["ac_power"] = ac_value
 
-        # 4. Fehlercode als Ganzzahl
+        # 4. Error code as an integer
         pd_err = results.get(MODULE_EVENT, {}).get("ErrMc")
         data["ErrMc"] = int(pd_err.value) if pd_err is not None else None
 
         return data
 
     async def async_test(self) -> dict[str, Any]:
-        """Verbindungstest für den Config-Flow.
+        """Connection test for the config flow.
 
-        Gibt u. a. die erkannte Nennwirkleistung zurück, damit der Flow sie
-        als Vorgabewert für die Anlagenleistung anbieten kann.
+        Returns the detected nominal power among other things, so the flow
+        can offer it as the default plant power.
         """
         await self.async_connect()
         return {

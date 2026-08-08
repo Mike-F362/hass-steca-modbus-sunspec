@@ -7,6 +7,7 @@ the entity disappear, and `_prune_stale_entities` then removed it from the
 registry for good - so a value that only appears occasionally could never
 keep an entity.
 """
+
 from unittest.mock import AsyncMock, MagicMock
 
 from custom_components.steca_modbus.kostal_api import KostalApiReader, _by_module
@@ -19,7 +20,7 @@ MIT_ERRMC = {
 OHNE_ERRMC = {
     "devices:local": ["Dc_P", "Grid_P", "LimitEvuAbs", "LimitEvuRel"],
     "devices:local:ac": ["P"],
-    "scb:event": ["ErrSFH"],          # ErrMc missing this time
+    "scb:event": ["ErrSFH"],  # ErrMc missing this time
 }
 
 
@@ -42,6 +43,7 @@ def keys(reader):
 
 # ── Helper ───────────────────────────────────────────────────────────────────
 
+
 def test_by_module_kehrt_die_qualifizierung_um():
     assert _by_module({"scb:event/ErrMc", "devices:local:ac/P"}) == {
         "scb:event": ["ErrMc"],
@@ -54,6 +56,7 @@ def test_by_module_ignoriert_unqualifizierte_eintraege():
 
 
 # ── Cumulative discovery ────────────────────────────────────────────────────
+
 
 async def test_errmc_bleibt_wenn_es_diesmal_fehlt():
     """REGRESSION: this is why the ErrMc sensor vanished."""

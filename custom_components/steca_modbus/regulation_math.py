@@ -1,7 +1,7 @@
-"""Reine Regelungs-Mathematik – bewusst ohne Home-Assistant-Abhängigkeiten.
+"""Pure control arithmetic, deliberately free of Home Assistant imports.
 
 Diese Trennung erlaubt es, die komplette Regellogik mit normalen pytest-Tests
-zu prüfen, ohne eine HA-Instanz hochzufahren (siehe tests/test_regulation_math.py).
+or a running Home Assistant (see tests/test_regulation_math.py).
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 
 class RegulationError(ValueError):
-    """Ungültige Regelungsparameter (z. B. Anlagenleistung 0)."""
+    """Invalid control parameters, e.g. a plant power of zero."""
 
 
 @dataclass(frozen=True)

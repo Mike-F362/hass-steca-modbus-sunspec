@@ -1,10 +1,11 @@
-"""Tests der SunSpec-Registerdekodierung.
+"""Tests for the SunSpec register decoding.
 
 Die Registerwerte in test_modell_103_echte_registerwerte() stammen aus einem
-echten Scan des Geräts (test_scripts/test_123.py, Modell 103 ab Register
-40072). Sie sind der Regressionsschutz für Skalierungsfaktoren, Vorzeichen
-und NaN-Behandlung.
+real scan of the device (test_scripts/test_123.py, model 103 from register
+40072 onwards). They are the regression guard for scale factors, signedness
+and NaN handling.
 """
+
 import pytest
 
 from custom_components.steca_modbus.modbus_reader import _decode_points
@@ -17,37 +18,64 @@ from custom_components.steca_modbus.sunspec_models import (
 
 
 def _nan_words(point_type):
-    """SunSpec-Sentinel ('nicht implementiert') je Datentyp."""
+    """SunSpec sentinel ("not implemented") per data type."""
     return {
-        "uint16": [0xFFFF], "enum16": [0xFFFF], "bitfield16": [0xFFFF],
-        "int16": [0x8000], "sunssf": [0x8000],
-        "uint32": [0xFFFF, 0xFFFF], "int32": [0x8000, 0x0000],
-        "bitfield32": [0xFFFF, 0xFFFF], "acc32": [0, 0],
+        "uint16": [0xFFFF],
+        "enum16": [0xFFFF],
+        "bitfield16": [0xFFFF],
+        "int16": [0x8000],
+        "sunssf": [0x8000],
+        "uint32": [0xFFFF, 0xFFFF],
+        "int32": [0x8000, 0x0000],
+        "bitfield32": [0xFFFF, 0xFFFF],
+        "acc32": [0, 0],
     }.get(point_type, [0])
 
 
 def _string_words(text, n_words):
     raw = text.encode("ascii").ljust(n_words * 2, b"\x00")
-    return [int.from_bytes(raw[i:i + 2], "big") for i in range(0, len(raw), 2)]
+    return [int.from_bytes(raw[i : i + 2], "big") for i in range(0, len(raw), 2)]
 
 
-# ── Modell 103: echte Werte vom Gerät ────────────────────────────────────────
+# -- Model 103: real values from the device ----------------------------------
+
 
 def test_modell_103_echte_registerwerte():
     regs = [0] * MODEL_103.fixed_length
     for offset, value in {
-        0: 785, 1: 253, 2: 262, 3: 268, 4: 65534,        # A, AphA-C, A_SF=-2
-        5: 65535, 6: 65535, 7: 65535,                    # PPVph* = NaN
-        8: 2316, 9: 2299, 10: 2308, 11: 65535,           # PhVph*, V_SF=-1
-        12: 2288, 13: 0,                                 # W, W_SF=0
-        14: 5001, 15: 65534,                             # Hz, Hz_SF=-2
-        16: 1846, 17: 0,                                 # VA, VA_SF=0
-        18: 495, 19: 0,                                  # VAr, VAr_SF=0
-        20: 1000, 21: 65533,                             # PF, PF_SF=-3
-        25: 65535, 27: 65535,                            # DCA, DCV = NaN
-        29: 1874, 30: 0,                                 # DCW, DCW_SF=0
-        31: 567, 32: 502, 33: 535, 34: 0, 35: 65535,     # Temperaturen, Tmp_SF=-1
-        36: 4, 37: 0,                                    # St=MPPT, StVnd
+        0: 785,
+        1: 253,
+        2: 262,
+        3: 268,
+        4: 65534,  # A, AphA-C, A_SF=-2
+        5: 65535,
+        6: 65535,
+        7: 65535,  # PPVph* = NaN
+        8: 2316,
+        9: 2299,
+        10: 2308,
+        11: 65535,  # PhVph*, V_SF=-1
+        12: 2288,
+        13: 0,  # W, W_SF=0
+        14: 5001,
+        15: 65534,  # Hz, Hz_SF=-2
+        16: 1846,
+        17: 0,  # VA, VA_SF=0
+        18: 495,
+        19: 0,  # VAr, VAr_SF=0
+        20: 1000,
+        21: 65533,  # PF, PF_SF=-3
+        25: 65535,
+        27: 65535,  # DCA, DCV = NaN
+        29: 1874,
+        30: 0,  # DCW, DCW_SF=0
+        31: 567,
+        32: 502,
+        33: 535,
+        34: 0,
+        35: 65535,  # Temperaturen, Tmp_SF=-1
+        36: 4,
+        37: 0,  # St=MPPT, StVnd
     }.items():
         regs[offset] = value
 
@@ -67,14 +95,14 @@ def test_modell_103_echte_registerwerte():
     assert result["TmpCab"] == pytest.approx(56.7)
     assert result["TmpSnk"] == pytest.approx(50.2)
     assert result["St"] == "MPPT"
-    # Nicht implementierte Register muessen None sein, nicht 6553.5
+    # Unimplemented registers must be None, not 6553.5
     assert result["PPVphAB"] is None
     assert result["DCA"] is None
     assert result["DCV"] is None
 
 
 def test_modell_103_w_ist_die_ac_wirkleistung():
-    """Dieses Feld dient als SunSpec-Fallback fuer die AC-Ausgangsleistung."""
+    """This field is the SunSpec fallback for AC output power."""
     punkt = next(p for p in MODEL_103.points if p.key == "W")
     assert punkt.device_class == "power"
     assert punkt.unit == "W"
@@ -82,15 +110,16 @@ def test_modell_103_w_ist_die_ac_wirkleistung():
 
 
 def test_negative_wirkleistung_wird_als_int16_gelesen():
-    """W ist int16 – Bezug aus dem Netz muss negativ herauskommen."""
+    """W is int16 - import from the grid must come out negative."""
     regs = [0] * MODEL_103.fixed_length
-    regs[12] = 0xFFFF & -500   # W = -500
-    regs[13] = 0               # W_SF = 0
+    regs[12] = 0xFFFF & -500  # W = -500
+    regs[13] = 0  # W_SF = 0
     result, _ = _decode_points(MODEL_103.points, regs)
     assert result["W"] == -500
 
 
 # ── Modell 1: Strings ────────────────────────────────────────────────────────
+
 
 def test_modell_1_strings():
     regs = [0] * MODEL_1.fixed_length
@@ -112,10 +141,11 @@ def test_modell_1_strings():
     assert result["DA"] == 71
 
 
-# ── Modell 802: kein Speicher verbaut ────────────────────────────────────────
+# -- Model 802: no storage installed -----------------------------------------
+
 
 def test_modell_802_alles_nan_ergibt_none():
-    """Der Steca hat keinen Speicher – der Block darf nichts vortaeuschen."""
+    """The Steca has no storage - the block must not fake any values."""
     regs = [0] * MODEL_802.fixed_length
     for point in MODEL_802.points:
         for i, w in enumerate(_nan_words(point.type)):
@@ -135,10 +165,11 @@ def test_modell_802_ist_standardmaessig_deaktiviert():
 
 # ── Modell 160: Wiederholbloecke ─────────────────────────────────────────────
 
+
 def test_modell_160_skalierungsfaktor_kommt_aus_dem_fixblock():
     fixed = [0] * MODEL_160.fixed_length
-    fixed[1] = 0xFFFF   # DCV_SF = -1
-    fixed[6] = 2        # N = 2 Tracker
+    fixed[1] = 0xFFFF  # DCV_SF = -1
+    fixed[6] = 2  # N = 2 Tracker
 
     data, fixed_raw = _decode_points(MODEL_160.points, fixed)
     assert data["N"] == 2
@@ -147,13 +178,13 @@ def test_modell_160_skalierungsfaktor_kommt_aus_dem_fixblock():
     result, _ = _decode_points(
         MODEL_160.repeating_points, modul, sf_overrides=fixed_raw
     )
-    # 3800 * 10^-1 = 380.0 V – der SF steht im Fixblock, nicht im Wiederholblock
+    # 3800 * 10^-1 = 380.0 V - the SF lives in the fixed block, not the repeat
     assert result["DCV"] == pytest.approx(380.0)
     assert result["DCSt"] == "MPPT"
 
 
 def test_modell_160_fehlerhafter_tracker_wird_none():
-    """Einzelne nicht lesbare Register duerfen den Block nicht sprengen."""
+    """Individual unreadable registers must not break the whole block."""
     fixed = [0] * MODEL_160.fixed_length
     fixed[6] = 1
     _data, fixed_raw = _decode_points(MODEL_160.points, fixed)
@@ -166,6 +197,7 @@ def test_modell_160_fehlerhafter_tracker_wird_none():
 
 
 # ── Allgemein ────────────────────────────────────────────────────────────────
+
 
 def test_zu_kurzer_registerblock_ergibt_none_statt_absturz():
     result, _ = _decode_points(MODEL_103.points, [0, 0, 0])

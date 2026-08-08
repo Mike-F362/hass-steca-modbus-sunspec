@@ -1,22 +1,21 @@
-"""SunSpec Modbus-Reader.
+"""SunSpec Modbus reader.
 
-Läuft beim Verbindungsaufbau einmal die SunSpec-Modellkette ab (analog zu
-test_scripts/test_123.py: `scan_sunspec()`) und liest anschließend
-zyklisch alle unterstützten Modelle (siehe sunspec_models.SUNSPEC_MODELS)
-komplett aus. Werte werden inkl. Skalierungsfaktor dekodiert.
+Walks the SunSpec model chain once on connect (the same way
+test_scripts/test_123.py does in `scan_sunspec()`) and then reads all
+supported models cyclically (see sunspec_models.SUNSPEC_MODELS),
+decoding values including their scale factor.
 
-Modell 123 wird bewusst übersprungen (siehe sunspec_models.SKIP_MODELS) -
-das Schreiben der Wirkleistungsbegrenzung läuft weiterhin ausschließlich
-über modbus_writer.py mit den empirisch bestätigten Registern.
+Model 123 is skipped on purpose (see sunspec_models.SKIP_MODELS): the
+power limit is written exclusively through modbus_writer.py, using the
+registers verified against the device.
 
-Robustheit: Manche Register innerhalb eines ansonsten lesbaren Modells
-können eine Modbus-Exception liefern (beobachtet z. B. bei Modell 123,
-Register WMaxLimPct/OutPFSet/VArWMaxPct -> exception 4). Ein Block-Read
-scheitert in diesem Fall komplett (Modbus kennt keinen Teilerfolg
-innerhalb einer Response). Deshalb: zuerst schneller Block-Read je
-Modell, bei Fehler Fallback auf Einzelregister-Lesen; einzelne fehlende
-Register werden dann als "nicht verfügbar" (None) decodiert, statt den
-kompletten Modell-Read scheitern zu lassen.
+Robustness: some registers inside an otherwise readable model answer
+with a Modbus exception (seen on model 123, registers
+WMaxLimPct/OutPFSet/VArWMaxPct -> exception 4). A block read then
+fails entirely, because Modbus has no notion of partial success
+within one response. So: a fast block read per model first, falling
+back to single-register reads on failure. Missing registers decode
+as "not available" (None) instead of failing the whole model read.
 """
 
 from __future__ import annotations
@@ -37,7 +36,7 @@ _NAN_U16 = 0xFFFF
 _NAN_I16 = -0x8000
 _NAN_U32 = 0xFFFFFFFF
 _NAN_I32 = -0x80000000
-_MAX_READ_COUNT = 123  # sichere FC3-Blockgröße
+_MAX_READ_COUNT = 123  # safe FC3 block size
 
 # Key under which the undecoded register values are kept in a decoded model
 # dict. Leading underscore, so it can never clash with a SunSpec point name.
@@ -47,8 +46,8 @@ RAW_KEY = "_raw"
 @dataclass
 class ModelLocation:
     model_id: int
-    start_register: int  # erstes Datenregister (nach ID+L)
-    length: int  # L-Wert: Anzahl Register nach dem L-Register
+    start_register: int  # first data register (after ID and L)
+    length: int  # the L value: register count after the L register
 
 
 def _to_signed(value: int, bits: int) -> int:
@@ -103,13 +102,12 @@ def _decode_points(
     registers: list[int | None],
     sf_overrides: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Dekodiert einen Registerblock gemäß Punktliste, inkl. Skalierung.
+    """Decode a register block against a point list, including scaling.
 
-    Gibt (result, raw) zurück. `raw` enthält die unskalierten Rohwerte
-    (auch der *_SF-Punkte) und wird von der Blockdecodierung des
-    Wiederholblocks (Modell 160) benötigt, da dessen Skalierungsfaktoren
-    im Fixblock stehen, aber für Felder im Wiederholblock gelten
-    (`sf_overrides`).
+    Returns (result, raw). `raw` holds the unscaled values (including the
+    *_SF points) and is needed when decoding the repeating block of model
+    160, whose scale factors live in the fixed block but apply to fields
+    in the repeating block (`sf_overrides`).
     """
     raw: dict[str, Any] = {}
     for p in points:
@@ -138,21 +136,21 @@ def _decode_points(
             # conventionally means "not implemented", and vendor-specific
             # codes above the standard range appear too. Both become None
             # (state "unknown"); the undecoded number stays available in
-            # `raw` and is exposed as the `rohwert` attribute, so the case
+            # `raw` and is exposed as the `raw_value` attribute, so the case
             # remains diagnosable.
             result[p.key] = p.symbols.get(value) if value is not None else None
         else:
             result[p.key] = value
 
     # Keep the undecoded values alongside the decoded ones. sensor.py reads
-    # them for the `rohwert` attribute; the key is prefixed with "_" so it
+    # them for the `raw_value` attribute; the key is prefixed with "_" so it
     # can never collide with a SunSpec point name.
     result[RAW_KEY] = raw
     return result, raw
 
 
 class SunSpecReader:
-    """Async Modbus-TCP-Reader für die SunSpec-Modellkette (Lesen only)."""
+    """Async Modbus TCP reader for the SunSpec model chain (read only)."""
 
     def __init__(
         self,
@@ -192,8 +190,8 @@ class SunSpecReader:
         return values
 
     async def async_discover(self) -> dict[int, ModelLocation]:
-        """Läuft die SunSpec-Modellkette ab und merkt sich Adresse/Länge
-        aller unterstützten Modelle (Modell 123 wird übersprungen)."""
+        """Walk the SunSpec model chain, remembering address and length
+        of every supported model (model 123 is skipped)."""
         # No lock here: the hub serialises every request already.
         current = self._base_register
         header = await self._read_block(current, 2)
@@ -201,7 +199,7 @@ class SunSpecReader:
             current = self._base_register + 1
             header = await self._read_block(current, 2)
         if header is None:
-            raise ConnectionError("SunSpec-Basis-Identifikator nicht lesbar")
+            raise ConnectionError("SunSpec base identifier not readable")
 
         current += 2
         models: dict[int, ModelLocation] = {}
@@ -227,7 +225,7 @@ class SunSpecReader:
         return models
 
     async def async_read_model(self, model_id: int) -> dict[str, Any] | None:
-        """Liest und dekodiert ein einzelnes, zuvor entdecktes Modell."""
+        """Read and decode one previously discovered model."""
         loc = self.models.get(model_id)
         model: SunSpecModel | None = SUNSPEC_MODELS.get(model_id)
         if loc is None or model is None:
@@ -261,8 +259,8 @@ class SunSpecReader:
                 ]
                 if len(block) < model.repeating_length:
                     break
-                # Skalierungsfaktoren für Wiederholblock-Felder (z. B. DCV_SF)
-                # stehen im Fixblock -> als sf_overrides durchreichen.
+                # Scale factors for repeating-block fields (e.g. DCV_SF) live in
+                # the fixed block -> pass them in as sf_overrides.
                 module_result, _ = _decode_points(
                     model.repeating_points, block, sf_overrides=fixed_raw
                 )
@@ -272,7 +270,7 @@ class SunSpecReader:
         return data
 
     async def async_read_all(self) -> dict[int, dict[str, Any]]:
-        """Liest alle beim Discovery gefundenen Modelle aus."""
+        """Read every model found during discovery."""
         result: dict[int, dict[str, Any]] = {}
         for model_id in list(self.models):
             try:

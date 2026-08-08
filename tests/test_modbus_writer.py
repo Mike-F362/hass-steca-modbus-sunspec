@@ -13,10 +13,11 @@ test_scripts/probe_write.py:
 So: enable first, then the setpoint; FC6 only; and switching off must write
 100 % *before* clearing the flag, which is only valid while still enabled.
 """
+
 from unittest.mock import AsyncMock, MagicMock
 
-import pytest
 from pymodbus.exceptions import ModbusException
+import pytest
 
 from custom_components.steca_modbus.modbus_writer import (
     MAX_CONSECUTIVE_FAILURES,
@@ -78,12 +79,14 @@ def make_writer(enabled: int = 0, refuse_setpoint_when_disabled: bool = True):
 
 # ── Register addresses ───────────────────────────────────────────────────────
 
+
 def test_register_adressen_sind_die_beobachteten():
     assert REG_WMAXLIMPCT == 40217
     assert REG_WMAXLIMPCT_ENA == 40221
 
 
 # ── The proven sequence ─────────────────────────────────────────────────────
+
 
 async def test_enable_wird_vor_dem_sollwert_geschrieben():
     """REGRESSION: the old order (setpoint first) was refused by the device."""
@@ -127,6 +130,7 @@ async def test_fc16_wird_nicht_mehr_verwendet():
 
 # ── Switching off ───────────────────────────────────────────────────────────
 
+
 async def test_disable_setzt_erst_100_prozent_dann_das_flag():
     w, hub, _ = make_writer(enabled=1)
     await w.disable()
@@ -164,6 +168,7 @@ async def test_enable_flag_ist_lesbar():
 
 
 # ── Failure handling ────────────────────────────────────────────────────────
+
 
 async def test_einzelner_fehlschlag_rastet_noch_nicht_ein():
     w, hub, _ = make_writer()
@@ -238,6 +243,7 @@ async def test_nach_write_not_supported_wird_nicht_erneut_geschrieben():
 
 # ── Probe ────────────────────────────────────────────────────────────────────
 
+
 async def test_probe_ist_lesend_und_veraendert_nichts():
     """A real write probe would have to enable the limitation."""
     w, hub, _ = make_writer(enabled=0)
@@ -252,6 +258,7 @@ async def test_probe_meldet_unlesbare_steuerregister():
 
 
 # ── Setpoint readback comes from the web API ────────────────────────────────
+
 
 async def test_setpoint_sensor_bevorzugt_den_api_wert():
     """WMaxLimPct is write-only, so LimitEvuRel is the authoritative value."""
@@ -278,8 +285,8 @@ async def test_setpoint_sensor_bevorzugt_den_api_wert():
 
     sensor = ModbusSetpointSensor(runtime, Entry())
     assert sensor._raw_state() == 70.0
-    assert "Web-API" in sensor.extra_state_attributes["quelle"]
-    assert sensor.extra_state_attributes["zuletzt_geschrieben"] == 68.0
+    assert "Web-API" in sensor.extra_state_attributes["source"]
+    assert sensor.extra_state_attributes["last_written"] == 68.0
 
 
 async def test_setpoint_sensor_faellt_auf_den_geschriebenen_wert_zurueck():
@@ -301,4 +308,4 @@ async def test_setpoint_sensor_faellt_auf_den_geschriebenen_wert_zurueck():
 
     sensor = ModbusSetpointSensor(runtime, Entry())
     assert sensor._raw_state() == 68.0
-    assert "zuletzt geschrieben" in sensor.extra_state_attributes["quelle"]
+    assert "last written" in sensor.extra_state_attributes["source"]

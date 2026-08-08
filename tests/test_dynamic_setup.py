@@ -7,7 +7,7 @@ Covered:
 * the config flow probes both sources and refuses only when both fail
 * rediscovery reloads and the registry cleanup drops vanished entities
 """
-import asyncio
+
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -26,8 +26,8 @@ from custom_components.steca_modbus.const import (
 )
 from tests.test_entity_scope import DEVICE_MODULES, make_runtime
 
-
 # ── Platform selection ──────────────────────────────────────────────────────
+
 
 def test_ohne_modbus_keine_schreib_plattformen():
     platforms = platforms_for(has_modbus=False)
@@ -44,6 +44,7 @@ def test_mit_modbus_kommen_die_schreib_plattformen_dazu():
 
 # ── Only one source ─────────────────────────────────────────────────────────
 
+
 def test_nur_modbus_liefert_sunspec_und_regelung():
     runtime = make_runtime(SCOPE_ALL, web_api=False)
     plan = entity_plan.plan(runtime)
@@ -55,7 +56,7 @@ def test_nur_modbus_liefert_sunspec_und_regelung():
 
 
 def test_nur_modbus_legt_keinen_prozessdaten_diagnosesensor_an():
-    """Der Sensor listet Web-API-IDs - ohne Web-API wäre er sinnlos."""
+    """The sensor lists web API IDs - without the web API it would be pointless."""
     keys = {p.key for p in entity_plan.plan(make_runtime(web_api=False))}
     assert "control/available_ids" not in keys
 
@@ -76,7 +77,7 @@ def test_nur_web_api_liefert_statistiken_ohne_schreib_entities():
 
 
 def test_nur_web_api_behaelt_die_kombinierten_sensoren():
-    """Kombinierte Werte müssen aus der verbleibenden Quelle kommen."""
+    """Combined values must come from whichever source remains."""
     runtime = make_runtime(SCOPE_ALL, modbus=False)
     combined = [
         p for p in entity_plan.plan(runtime) if p.kind == entity_plan.KIND_COMBINED
@@ -99,8 +100,9 @@ def test_ohne_quellen_bleibt_der_plan_leer_bis_auf_den_button():
 
 # ── Nothing is created that has no source ───────────────────────────────────
 
+
 def test_keine_entity_ohne_quelle():
-    """Kein 'unavailable'-Rauschen: jede Entity hat eine belegte Quelle."""
+    """No "unavailable" noise: every entity has a backing source."""
     runtime = make_runtime(SCOPE_ALL)
     gemeldet = {
         f"{module}/{data_id}"
@@ -113,14 +115,14 @@ def test_keine_entity_ohne_quelle():
 
 
 def test_nicht_gemeldete_prozessdaten_entstehen_nicht():
-    """devices:local:pv3 fehlt am Gerät -> kein DC3-Sensor."""
+    """devices:local:pv3 is absent on the device -> no DC3 sensor."""
     keys = {p.key for p in entity_plan.plan(make_runtime())}
     assert not any("pv3" in k for k in keys)
     assert not any("battery" in k and k.startswith("api/") for k in keys)
 
 
 def test_modell_802_erscheint_nur_weil_das_geraet_es_meldet():
-    """Verbose erfindet nichts - fehlt das Modell, gibt es keine Entities."""
+    """Verbose invents nothing - no model means no entities."""
     runtime = make_runtime("verbose")
     runtime.sunspec_coordinator.reader.models.pop(802)
     keys = {p.key for p in entity_plan.plan(runtime)}
@@ -128,6 +130,7 @@ def test_modell_802_erscheint_nur_weil_das_geraet_es_meldet():
 
 
 # ── Entity registry cleanup after rediscovery ───────────────────────────────
+
 
 class FakeRegistryEntry:
     def __init__(self, entity_id, unique_id):
@@ -168,10 +171,12 @@ def patched_registry(monkeypatch):
 
 
 def test_verschwundene_entities_werden_entfernt(patched_registry):
-    registry = patched_registry([
-        FakeRegistryEntry("sensor.bleibt", "abc123_kombi_ac_power"),
-        FakeRegistryEntry("sensor.weg", "abc123_sunspec_802_SoC"),
-    ])
+    registry = patched_registry(
+        [
+            FakeRegistryEntry("sensor.bleibt", "abc123_kombi_ac_power"),
+            FakeRegistryEntry("sensor.weg", "abc123_sunspec_802_SoC"),
+        ]
+    )
     runtime = StecaRuntimeData(platforms=["sensor"])
     runtime.report_unique_ids("sensor", {"abc123_kombi_ac_power"})
 
@@ -180,9 +185,11 @@ def test_verschwundene_entities_werden_entfernt(patched_registry):
 
 
 def test_neue_entities_bleiben_unangetastet(patched_registry):
-    registry = patched_registry([
-        FakeRegistryEntry("sensor.a", "abc123_kombi_ac_power"),
-    ])
+    registry = patched_registry(
+        [
+            FakeRegistryEntry("sensor.a", "abc123_kombi_ac_power"),
+        ]
+    )
     runtime = StecaRuntimeData(platforms=["sensor"])
     runtime.report_unique_ids(
         "sensor", {"abc123_kombi_ac_power", "abc123_sunspec_103_TmpCab"}
@@ -193,10 +200,12 @@ def test_neue_entities_bleiben_unangetastet(patched_registry):
 
 
 def test_aufraeumen_faellt_aus_wenn_eine_plattform_nicht_gemeldet_hat(patched_registry):
-    """Eine fehlgeschlagene Plattform darf ihre Entities nicht mitreißen."""
-    registry = patched_registry([
-        FakeRegistryEntry("switch.regelung", "abc123_regulation_switch"),
-    ])
+    """A failing platform must not drag its entities down with it."""
+    registry = patched_registry(
+        [
+            FakeRegistryEntry("switch.regelung", "abc123_regulation_switch"),
+        ]
+    )
     runtime = StecaRuntimeData(platforms=["sensor", "switch"])
     runtime.report_unique_ids("sensor", {"abc123_kombi_ac_power"})
 
@@ -205,6 +214,7 @@ def test_aufraeumen_faellt_aus_wenn_eine_plattform_nicht_gemeldet_hat(patched_re
 
 
 # ── Rediscovery ─────────────────────────────────────────────────────────────
+
 
 class FakeConfigEntries:
     def __init__(self):
@@ -256,10 +266,10 @@ async def test_rediscover_service_ohne_ziel_trifft_alle_eintraege():
 
 async def test_rediscover_service_mit_ziel_trifft_nur_diesen_eintrag():
     from custom_components.steca_modbus import (
+        ATTR_CONFIG_ENTRY_ID,
         _async_register_services,
         const,
     )
-    from custom_components.steca_modbus import ATTR_CONFIG_ENTRY_ID
 
     hass = FakeHass(["a", "b"])
     _async_register_services(hass)
@@ -295,6 +305,7 @@ def test_service_wird_nur_einmal_registriert():
 
 
 # ── Config flow probing ─────────────────────────────────────────────────────
+
 
 class FlowRecorder:
     """Captures what async_show_form / async_create_entry were called with."""
@@ -359,7 +370,7 @@ async def test_flow_akzeptiert_nur_modbus_ohne_passwort(monkeypatch):
 
 
 async def test_flow_meldet_falsches_passwort_als_fehler(monkeypatch):
-    """Ein gesetztes Passwort, das nicht funktioniert, ist ein echter Fehler."""
+    """A configured password that does not work is a real error."""
     flow, recorder = make_flow(monkeypatch, modbus_ok=True, api_ok=False)
     await flow.async_step_user(dict(USER_INPUT))
     assert recorder.form["step_id"] == "user"
@@ -456,7 +467,7 @@ async def test_modbus_unerreichbar_ergibt_keinen_schreibpfad(patched_modbus):
 
 
 async def test_modbus_erreichbar_ohne_sunspec_behaelt_die_regelung(patched_modbus):
-    """Die Schreibregister 40217/40221 brauchen die Modellkette nicht."""
+    """The write registers 40217/40221 do not need the model chain."""
     from custom_components.steca_modbus import _async_setup_modbus
 
     _writer, reader, _hub = patched_modbus(models={})

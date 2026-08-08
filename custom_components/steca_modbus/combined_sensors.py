@@ -1,17 +1,17 @@
-"""Werte, die sowohl über SunSpec/Modbus als auch über die Web-API kommen.
+"""Values available from both SunSpec/Modbus and the web API.
 
-Für diese Größen gibt es bewusst nur EINE Entity statt zweier konkurrierender.
-Vorrang hat Modbus/SunSpec (schnelleres Intervall, direkt vom Wechselrichter);
-die Web-API dient als Rückfallebene, falls das SunSpec-Modell auf dem Gerät
-fehlt oder ein Register keinen Wert liefert.
+For these there is deliberately ONE entity instead of two competing ones.
+Modbus/SunSpec wins (faster interval, straight from the inverter); the
+web API is the fallback for when the SunSpec model is missing on the
+device or a register returns nothing.
 
-Beide Quellen werden auf dieselbe Einheit normiert (`sunspec_factor` /
-`api_factor`), damit ein Quellenwechsel keinen Sprung im Verlauf erzeugt.
+Both sources are normalised to the same unit (`sunspec_factor` /
+`api_factor`) so a source switch does not create a step in the history.
 
-Nicht überlappende Werte bleiben eigenständige Sensoren:
-- nur Web-API: alle Statistiken (Tag/Monat/Jahr), Autarkie, Eigenverbrauch,
+Values that do not overlap stay separate sensors:
+- web API only: all statistics (day/month/year), autarky, own consumption,
   Hausverbrauch, Netzbezug/-einspeisung, Update-/Portalstatus
-- nur SunSpec: Innen-/Kühlkörpertemperatur, Ereignis-Bitfelder,
+- SunSpec only: cabinet and heat sink temperature, event bitfields,
   Typenschilddaten (Modell 120), Common-Block (Modell 1)
 """
 
@@ -30,7 +30,7 @@ from .api_sensors import (
 
 @dataclass(frozen=True)
 class CombinedSensorDef:
-    """Ein Messwert mit zwei möglichen Quellen."""
+    """One measurement with two possible sources."""
 
     key: str
     name: str
@@ -42,14 +42,14 @@ class CombinedSensorDef:
     diagnostic: bool = False
     precision: int = 1
 
-    # Quelle 1 (Vorrang): SunSpec-Modell + Feld
+    # Source 1 (preferred): SunSpec model plus field
     sunspec_model: int | None = None
     sunspec_field: str | None = None
-    # Bei Modell 160: Index des MPP-Trackers im Wiederholblock
+    # For model 160: index of the MPPT tracker in the repeating block
     sunspec_module_index: int | None = None
     sunspec_factor: float = 1.0
 
-    # Quelle 2 (Fallback): modul-qualifizierter Web-API-Schlüssel
+    # Source 2 (fallback): module-qualified web API key
     api_key: str | None = None
     api_factor: float = 1.0
 
@@ -89,7 +89,7 @@ def _ac(
 
 
 COMBINED_SENSORS: tuple[CombinedSensorDef, ...] = (
-    # ── Leistung ─────────────────────────────────────────────────────────
+    # ── Power ────────────────────────────────────────────────────────────
     _ac("ac_power", "AC output power", "W", "P"),
     _ac(
         "ac_va",
@@ -116,7 +116,7 @@ COMBINED_SENSORS: tuple[CombinedSensorDef, ...] = (
         sunspec_field="DCW",
         api_key=_q(MODULE_LOCAL, "Dc_P"),
     ),
-    # ── Netzgrößen ───────────────────────────────────────────────────────
+    # ── Grid values ──────────────────────────────────────────────────────
     _ac("frequency", "Grid frequency", "Hz", "Frequency", ("Hz", "frequency")),
     CombinedSensorDef(
         key="power_factor",
@@ -128,14 +128,14 @@ COMBINED_SENSORS: tuple[CombinedSensorDef, ...] = (
         api_key=_q(MODULE_AC, "CosPhi"),
         precision=3,
     ),
-    # ── Spannungen / Ströme je Phase ─────────────────────────────────────
+    # ── Voltage / current per phase ──────────────────────────────────────
     _ac("voltage_l1", "AC voltage L1", "PhVphA", "L1_U", _V, enabled_default=False),
     _ac("voltage_l2", "AC voltage L2", "PhVphB", "L2_U", _V, enabled_default=False),
     _ac("voltage_l3", "AC voltage L3", "PhVphC", "L3_U", _V, enabled_default=False),
     _ac("current_l1", "AC current L1", "AphA", "L1_I", _A, enabled_default=False),
     _ac("current_l2", "AC current L2", "AphB", "L2_I", _A, enabled_default=False),
     _ac("current_l3", "AC current L3", "AphC", "L3_I", _A, enabled_default=False),
-    # ── Gesamtertrag: beide Quellen liefern Wh, angezeigt wird kWh ───────
+    # ── Total yield: both sources return Wh, displayed as kWh ────────────
     CombinedSensorDef(
         key="yield_total",
         name="Total yield",
@@ -153,7 +153,7 @@ COMBINED_SENSORS: tuple[CombinedSensorDef, ...] = (
 
 
 def _dc_string(number: int, tracker_index: int, api_module: str):
-    """DC-String: SunSpec-Modell 160 (Tracker) vs. Web-API devices:local:pvN."""
+    """DC string: SunSpec model 160 (tracker) vs. web API devices:local:pvN."""
     return (
         CombinedSensorDef(
             key=f"dc{number}_power",
@@ -192,14 +192,14 @@ COMBINED_SENSORS = (
     COMBINED_SENSORS + _dc_string(1, 0, MODULE_PV1) + _dc_string(2, 1, MODULE_PV2)
 )
 
-# Web-API-Schlüssel, die von einem kombinierten Sensor bereits abgedeckt sind
-# und deshalb keinen zusätzlichen eigenen Sensor bekommen.
+# Web API keys already covered by a combined sensor, which therefore do
+# not get a separate sensor of their own.
 COVERED_API_KEYS: frozenset[str] = frozenset(
     d.api_key for d in COMBINED_SENSORS if d.api_key
 )
 
-# SunSpec-Felder, die von einem kombinierten Sensor abgedeckt sind:
-# {model_id: {feldname}} bzw. für Modell 160 der Wiederholblock.
+# SunSpec fields covered by a combined sensor:
+# {model_id: {field}}, or the repeating block for model 160.
 COVERED_SUNSPEC_FIELDS: dict[int, frozenset[str]] = {}
 for _d in COMBINED_SENSORS:
     if _d.sunspec_model is not None and _d.sunspec_field:

@@ -1,5 +1,5 @@
 """Integrationstests: echte HA-Instanz, echter Config-Flow, echte Entities."""
-import pytest
+
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -22,7 +22,7 @@ async def test_setup_erfolgreich(hass, mock_api, mock_writer, config_data):
 
 
 async def test_api_sensoren_werden_angelegt(hass, mock_api, mock_writer, config_data):
-    """Ohne SunSpec liefert die Web-API den Wert der AC-Leistung."""
+    """Without SunSpec the web API provides the AC power value."""
     await _setup(hass, config_data)
 
     ac = hass.states.get("sensor.steca_test_wr_ausgangsleistung_ac")
@@ -48,7 +48,7 @@ async def test_ziel_einspeisegrenze_berechnet(hass, mock_api, mock_writer, confi
 
 
 async def test_wr_limit_startet_bei_100(hass, mock_api, mock_writer, config_data):
-    """Kein initiales Drosseln – der WR läuft zunächst ungedrosselt."""
+    """No initial curtailment - the inverter starts unthrottled."""
     await _setup(hass, config_data)
     limit = hass.states.get("sensor.steca_test_wr_limit_modbus_gesetzt")
     assert float(limit.state) == 100.0
@@ -87,7 +87,7 @@ async def test_unload(hass, mock_api, mock_writer, config_data):
 async def test_diagnose_sensor_listet_verfuegbare_ids(
     hass, mock_api, mock_writer, config_data
 ):
-    """Der Diagnose-Sensor existiert; ob er aktiv ist, hängt am Umfang."""
+    """The diagnostic sensor exists; whether it is enabled depends on scope."""
     from homeassistant.helpers import entity_registry as er
 
     entry = await _setup(hass, dict(config_data, entity_scope="default"))
@@ -119,6 +119,7 @@ async def test_diagnose_sensor_ist_in_stufe_all_aktiv(
 
 # ── Entity-Umfang ────────────────────────────────────────────────────────────
 
+
 async def test_umfang_minimal_legt_deutlich_weniger_an(
     hass, mock_api, mock_writer, mock_sunspec_reader_mit_modellen, config_data
 ):
@@ -143,8 +144,7 @@ async def test_umfang_verbose_legt_skalierungsfaktoren_an(
     entry = await _setup(hass, dict(config_data, entity_scope="verbose"))
     ent_reg = er.async_get(hass)
     unique_ids = {
-        e.unique_id
-        for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
+        e.unique_id for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
     }
     assert any(u.endswith("_sunspec_103_W_SF") for u in unique_ids)
     assert any("_sunspec_802_" in u for u in unique_ids)
@@ -153,28 +153,27 @@ async def test_umfang_verbose_legt_skalierungsfaktoren_an(
 async def test_umfangswechsel_entfernt_ueberzaehlige_entities(
     hass, mock_api, mock_writer, mock_sunspec_reader_mit_modellen, config_data
 ):
-    """Stufe verkleinern -> die Registry darf keine Karteileichen behalten."""
+    """Shrinking the scope -> the registry must not keep orphans."""
     from homeassistant.helpers import entity_registry as er
 
     entry = await _setup(hass, dict(config_data, entity_scope="verbose"))
     ent_reg = er.async_get(hass)
     vorher = len(er.async_entries_for_config_entry(ent_reg, entry.entry_id))
 
-    hass.config_entries.async_update_entry(
-        entry, options={"entity_scope": "minimal"}
-    )
+    hass.config_entries.async_update_entry(entry, options={"entity_scope": "minimal"})
     await hass.async_block_till_done()
 
     nachher = len(er.async_entries_for_config_entry(ent_reg, entry.entry_id))
     assert nachher < vorher
 
 
-# ── Dynamische Einrichtung: jede Quelle für sich optional ────────────────────
+# -- Dynamic setup: each source optional on its own --------------------------
+
 
 async def test_ohne_modbus_gibt_es_keine_schreib_entities(
     hass, mock_api, mock_writer, config_data
 ):
-    """Modbus nicht erreichbar -> Schalter/Regler entstehen gar nicht erst."""
+    """Modbus unreachable -> switch/number are never created in the first place."""
     from unittest.mock import AsyncMock
 
     from homeassistant.helpers import entity_registry as er
@@ -195,7 +194,7 @@ async def test_ohne_modbus_gibt_es_keine_schreib_entities(
 async def test_ohne_web_api_laedt_die_integration_trotzdem(
     hass, mock_writer, mock_sunspec_reader_mit_modellen, config_data
 ):
-    """Kein Passwort -> Web-API aus, SunSpec-Sensoren bleiben."""
+    """No password -> web API off, SunSpec sensors remain."""
     from homeassistant.helpers import entity_registry as er
 
     cfg = dict(config_data)
@@ -209,8 +208,7 @@ async def test_ohne_web_api_laedt_die_integration_trotzdem(
 
     ent_reg = er.async_get(hass)
     unique_ids = {
-        e.unique_id
-        for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
+        e.unique_id for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
     }
     assert any("_sunspec_103_" in u for u in unique_ids)
     assert not any("_api_" in u for u in unique_ids)
@@ -230,6 +228,7 @@ async def test_ohne_jede_quelle_scheitert_das_setup(
 
 
 # ── Re-Discovery ─────────────────────────────────────────────────────────────
+
 
 async def test_rediscover_service_ist_registriert(
     hass, mock_api, mock_writer, config_data
@@ -254,17 +253,17 @@ async def test_rediscover_button_existiert(hass, mock_api, mock_writer, config_d
 async def test_rediscover_nimmt_neu_gefundene_entities_auf(
     hass, mock_api, mock_writer, mock_sunspec_reader, config_data
 ):
-    """Erst ohne SunSpec-Modelle, nach der Neuerkennung mit."""
+    """Without SunSpec models at first, with them after rediscovery."""
     from unittest.mock import AsyncMock
 
     from homeassistant.helpers import entity_registry as er
+
     from custom_components.steca_modbus.modbus_reader import ModelLocation
 
     entry = await _setup(hass, config_data)
     ent_reg = er.async_get(hass)
     vorher = {
-        e.unique_id
-        for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
+        e.unique_id for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
     }
     assert not any("_sunspec_" in u for u in vorher)
 
@@ -279,8 +278,7 @@ async def test_rediscover_nimmt_neu_gefundene_entities_auf(
     await hass.async_block_till_done()
 
     nachher = {
-        e.unique_id
-        for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
+        e.unique_id for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
     }
     assert any("_sunspec_103_" in u for u in nachher)
 
@@ -288,7 +286,7 @@ async def test_rediscover_nimmt_neu_gefundene_entities_auf(
 async def test_ac_power_id_override_wird_durchgereicht(
     hass, mock_api, mock_writer, config_data
 ):
-    """Die konfigurierte AC-Leistungs-ID muss beim Reader ankommen."""
+    """The configured AC power ID must reach the reader."""
     import custom_components.steca_modbus as integration
 
     cfg = dict(config_data, ac_power_id="devices:local:ac/InvOut_P")
@@ -301,19 +299,20 @@ async def test_ac_power_id_override_wird_durchgereicht(
 
 # ── SunSpec ──────────────────────────────────────────────────────────────────
 
+
 async def test_setup_ueberlebt_fehlgeschlagenen_sunspec_scan(
     hass, mock_api, mock_writer, mock_sunspec_reader, config_data
 ):
-    """Kein SunSpec -> Integration muss trotzdem sauber laden."""
+    """No SunSpec -> the integration must still load cleanly."""
     from unittest.mock import AsyncMock
 
     mock_sunspec_reader.async_discover = AsyncMock(
-        side_effect=ConnectionError("Modbus nicht erreichbar")
+        side_effect=ConnectionError("Modbus unreachable")
     )
     entry = await _setup(hass, config_data)
 
     assert entry.state is ConfigEntryState.LOADED
-    # Web-API-Sensoren laufen unbeeinflusst weiter
+    # Web API sensors keep running unaffected
     assert hass.states.get("sensor.steca_test_wr_ausgangsleistung_ac") is not None
 
 
@@ -329,7 +328,7 @@ async def test_sunspec_sensoren_werden_angelegt(
     unique_ids = [e.unique_id for e in entities]
     assert any("_sunspec_103_W" in u for u in unique_ids)
     assert any("_sunspec_1_Mn" in u for u in unique_ids)
-    # Modell 160: ein Satz Sensoren je MPP-Tracker
+    # Model 160: one set of sensors per MPP tracker
     assert any("_sunspec_160_0_DCV" in u for u in unique_ids)
     assert any("_sunspec_160_1_DCV" in u for u in unique_ids)
 
@@ -337,7 +336,7 @@ async def test_sunspec_sensoren_werden_angelegt(
 async def test_geraeteinfo_kommt_aus_sunspec_common_block(
     hass, mock_api, mock_writer, mock_sunspec_reader_mit_modellen, config_data
 ):
-    """Hersteller/Modell/Seriennummer sollen vom Gerät selbst kommen."""
+    """Manufacturer/model/serial number should come from the device itself."""
     from homeassistant.helpers import device_registry as dr
 
     entry = await _setup(hass, config_data)
@@ -358,7 +357,7 @@ async def test_modbus_hat_vorrang_vor_web_api(
     mock_api.async_get_data = AsyncMock(
         return_value={
             "ac_power": 3200.0,
-            "devices:local:ac/P": 3200.0,   # Web-API liefert 3200
+            "devices:local:ac/P": 3200.0,  # Web-API liefert 3200
             "LimitEvuAbs": 7049.0,
             "LimitEvuRel": 100.0,
             "Grid_P": -1100.0,
@@ -370,7 +369,7 @@ async def test_modbus_hat_vorrang_vor_web_api(
 
     ac = hass.states.get("sensor.steca_test_wr_ausgangsleistung_ac")
     assert ac is not None
-    # SunSpec-Modell 103 meldet 2288 -> das muss gewinnen
+    # SunSpec model 103 reports 2288 -> that must win
     assert float(ac.state) == 2288.0
     assert "SunSpec" in ac.attributes["quelle"]
     assert ac.attributes["wert_web_api"] == 3200.0
@@ -379,12 +378,12 @@ async def test_modbus_hat_vorrang_vor_web_api(
 async def test_ac_power_faellt_auf_sunspec_zurueck(
     hass, mock_api, mock_writer, mock_sunspec_reader_mit_modellen, config_data
 ):
-    """Web-API ohne Wert -> SunSpec-Modell 103 (Feld W) liefert."""
+    """Web API without a value -> SunSpec model 103 (field W) delivers."""
     from unittest.mock import AsyncMock
 
     mock_api.async_get_data = AsyncMock(
         return_value={
-            "ac_power": None,          # Web-API liefert nichts
+            "ac_power": None,  # Web-API liefert nichts
             "LimitEvuAbs": 7049.0,
             "LimitEvuRel": 100.0,
             "Grid_P": -1100.0,
@@ -416,7 +415,7 @@ async def test_getrennte_abfrageintervalle(
 async def test_bestandskonfiguration_ohne_api_intervall(
     hass, mock_api, mock_writer, config_data
 ):
-    """Alte Eintraege kennen api_scan_interval nicht -> Standard 30 s."""
+    """Old entries do not know api_scan_interval -> default 30 s."""
     from datetime import timedelta
 
     cfg = dict(config_data)
@@ -430,7 +429,7 @@ async def test_bestandskonfiguration_ohne_api_intervall(
 async def test_statistik_sensoren_werden_angelegt(
     hass, mock_api, mock_writer, config_data
 ):
-    """Die Energiestatistiken der Kostal-Integration muessen verfuegbar sein."""
+    """The energy statistics of the Kostal integration must be available."""
     from homeassistant.helpers import entity_registry as er
 
     entry = await _setup(hass, config_data)
@@ -439,7 +438,7 @@ async def test_statistik_sensoren_werden_angelegt(
         e.unique_id for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
     }
 
-    # mock_api meldet nur devices:local + devices:local:ac, daher hier die
+    # mock_api only reports devices:local + devices:local:ac, hence the
     # dort vorhandenen Werte pruefen
     assert any("LimitEvuAbs" in u for u in unique_ids)
     assert any("InvOut_P" in u for u in unique_ids)

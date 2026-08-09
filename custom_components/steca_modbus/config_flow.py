@@ -85,9 +85,11 @@ async def _probe_web_api(host: str, password: str) -> tuple[bool, dict[str, Any]
         await api.async_close()
 
 
-# Home Assistant reads `domain` in ConfigFlow.__init_subclass__; mypy only
-# sees object.__init_subclass__ because HA ships no stubs for it.
-class StecaConfigFlow(config_entries.ConfigFlow, domain=const.DOMAIN):  # type: ignore[call-arg]
+# No `# type: ignore[call-arg]` on the `domain` keyword: current Home Assistant
+# types `ConfigFlow.__init_subclass__` and mypy accepts it. Only against a Home
+# Assistant older than the declared minimum does it need silencing - and
+# `warn_unused_ignores` would then flag the silencing itself.
+class StecaConfigFlow(config_entries.ConfigFlow, domain=const.DOMAIN):
     """Set up an inverter: probe both sources, then ask for the regulation."""
 
     # 2: password optional, source flags and entity scope added. No migration

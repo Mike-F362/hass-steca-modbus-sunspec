@@ -4,6 +4,7 @@ Stubs out Home Assistant and pykoplenti so the integration can be imported as
 a real package (including relative imports) without a Home Assistant install.
 """
 
+from collections.abc import Callable
 from pathlib import Path
 import sys
 import types
@@ -52,6 +53,8 @@ def _install_homeassistant_stubs():
     core.HomeAssistant = HomeAssistant
     core.ServiceCall = ServiceCall
     core.callback = lambda fn: fn
+    # Home Assistant's alias for an unsubscribe callable.
+    core.CALLBACK_TYPE = Callable[[], None]
     core.Event = object
     core.EventStateChangedData = object
 

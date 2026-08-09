@@ -9,6 +9,23 @@ kept deliberately: the wrong turns explain why the code looks the way it does,
 and they are a reminder of how easily a plausible story survives without
 evidence from the device.
 
+## [1.9.4] - 2026-08-09
+
+### Fixed
+- Three type errors that only surfaced once mypy ran against a real, current
+  Home Assistant in CI - the sandbox used during development caps out at HA
+  2023.7.3, where none of them appear:
+  - `FeedInController._unsub_state` and `_unsub_timer` were inferred as `None`
+    and could not hold the unsubscribe callables they are assigned in
+    `async_start()`. Now typed as `CALLBACK_TYPE | None`.
+  - `platforms_for()` and `StecaRuntimeData.platforms` claimed `list[str]` but
+    carry `Platform` enum members.
+  - The `# type: ignore[call-arg]` on the `domain` keyword of `ConfigFlow` is
+    obsolete; current Home Assistant types that signature.
+- `known-first-party` now names `tests` explicitly. Since `tests/__init__.py`
+  exists, ruff's src-detection classified it differently across versions, which
+  produced a clean local run and a failing CI run on the same commit.
+
 ## [1.9.3] - 2026-08-08
 
 ### Added

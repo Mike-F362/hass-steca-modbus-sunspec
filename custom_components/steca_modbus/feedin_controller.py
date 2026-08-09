@@ -14,7 +14,7 @@ from datetime import timedelta
 import logging
 import time
 
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_interval,
@@ -63,8 +63,9 @@ class FeedInController:
         self.control = control
         self.config = config
         self._last_run: float = 0.0
-        self._unsub_state = None
-        self._unsub_timer = None
+        # async_track_* return their unsubscribe callable; None until started.
+        self._unsub_state: CALLBACK_TYPE | None = None
+        self._unsub_timer: CALLBACK_TYPE | None = None
         # Last diagnostic message; surfaced as the regulation status state.
         self.last_reason: str = "no control cycle has run yet"
         # Write failure handling. `write_failures` counts consecutive

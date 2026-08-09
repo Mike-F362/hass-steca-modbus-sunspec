@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 import logging
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_HOST, CONF_PORT
+from homeassistant.const import CONF_HOST, CONF_PORT, Platform
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import entity_registry as er
@@ -54,7 +54,7 @@ class StecaRuntimeData:
     control: LimitControl | None = None
     controller: FeedInController | None = None
     # Platforms actually forwarded for this entry.
-    platforms: list[str] = field(default_factory=list)
+    platforms: list[Platform] = field(default_factory=list)
     # unique_ids each platform created, used to prune stale registry entries.
     reported_unique_ids: dict[str, set[str]] = field(default_factory=dict)
 
@@ -82,9 +82,9 @@ class StecaRuntimeData:
         self.reported_unique_ids[platform] = set(unique_ids)
 
 
-def platforms_for(has_modbus: bool) -> list[str]:
+def platforms_for(has_modbus: bool) -> list[Platform]:
     """Platforms to forward. Write entities need Modbus."""
-    platforms = list(const.BASE_PLATFORMS)
+    platforms: list[Platform] = list(const.BASE_PLATFORMS)
     if has_modbus:
         platforms += list(const.WRITE_PLATFORMS)
     return platforms

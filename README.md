@@ -184,7 +184,7 @@ run separately.
 See [CHANGELOG.md](CHANGELOG.md) for the version history, including the
 diagnoses that turned out to be wrong along the way.
 
-## Credits
+## Acknowledgements
 
 Developed with the assistance of Claude (Anthropic).
 

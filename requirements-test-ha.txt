@@ -1,4 +1,5 @@
-# Für die HA-Integrationstests (tests_integration/) – eigenes venv empfohlen:
+# For the HA integration tests (tests_integration/); a separate venv is
+# recommended:
 #   python -m venv .venv-ha
 #   .venv-ha/bin/pip install -r requirements-test-ha.txt
 #   .venv-ha/bin/pytest tests_integration/ -v

@@ -72,7 +72,11 @@ ignore = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["custom_components"]
+# `tests` is listed explicitly: since tests/__init__.py exists it is a real
+# package, and leaving the classification to src-detection made the grouping
+# depend on the ruff version - a clean local run and a failing CI run on the
+# same commit.
+known-first-party = ["custom_components", "tests"]
 force-sort-within-sections = true
 
 [tool.ruff.lint.flake8-pytest-style]

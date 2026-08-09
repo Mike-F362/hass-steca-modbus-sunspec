@@ -24,6 +24,7 @@ _LOGGER = logging.getLogger(__name__)
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
+    """Set up the switch platform for one config entry."""
     runtime = hass.data[const.DOMAIN][entry.entry_id]
 
     entities = [
@@ -71,6 +72,7 @@ class RegulationSwitch(SwitchEntity, RestoreEntity):
         )
 
     async def async_added_to_hass(self) -> None:
+        """Restore the last state; a failed write must not drop the entity."""
         await super().async_added_to_hass()
         last = await self.async_get_last_state()
         if last is None:
@@ -96,12 +98,14 @@ class RegulationSwitch(SwitchEntity, RestoreEntity):
                 err,
             )
 
-    async def async_turn_on(self, **kwargs) -> None:
+    async def async_turn_on(self, **_kwargs) -> None:
+        """Enable curtailment; the controller writes the value itself."""
         await self._control.async_enable_regulation()
         self._attr_is_on = True
         self.async_write_ha_state()
 
-    async def async_turn_off(self, **kwargs) -> None:
+    async def async_turn_off(self, **_kwargs) -> None:
+        """Disable curtailment and hand control back to the inverter."""
         # Internal state first - regulation then reliably stays off even if
         # the write fails.
         self._control.regulation_enabled = False

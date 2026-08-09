@@ -70,10 +70,15 @@ class StecaRuntimeData:
 
     @property
     def has_web_api(self) -> bool:
+        """Whether the web API read path was set up successfully."""
         return self.coordinator is not None
 
     def report_unique_ids(self, platform: str, unique_ids: set[str]) -> None:
-        """Called by each platform with the unique_ids it just created."""
+        """Record the unique_ids a platform has just created.
+
+        The registry cleanup needs the full picture across all platforms, so
+        each platform reports in and the last one triggers the pruning.
+        """
         self.reported_unique_ids[platform] = set(unique_ids)
 
 
@@ -206,7 +211,11 @@ def _persist_known_ids(
 
 
 def _resolve_peak_power(data: dict, coordinator: StecaCoordinator | None) -> float:
-    """Configured plant power, falling back to the device nameplate rating."""
+    """Return the configured plant power, or the device nameplate rating.
+
+    An entry configured with 0 Wp would divide by zero in the controller.
+    The rating reported by the device is the better answer than stalling.
+    """
     peak_power = float(data.get(const.CONF_PEAK_POWER_WP) or 0)
     if peak_power > 0:
         return peak_power
@@ -233,6 +242,7 @@ def _resolve_peak_power(data: dict, coordinator: StecaCoordinator | None) -> flo
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Set up one configured inverter: sources, coordinators and platforms."""
     data = {**entry.data, **entry.options}
     scope = entity_scope.normalize(data.get(const.CONF_ENTITY_SCOPE))
 
@@ -332,6 +342,7 @@ async def _update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Tear the entry down and close both connections."""
     runtime: StecaRuntimeData | None = hass.data.get(const.DOMAIN, {}).get(
         entry.entry_id
     )

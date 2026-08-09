@@ -170,13 +170,13 @@ def probe(client, unit_id: int, data_start: int, value: int, current: dict) -> l
     ):
         works.append("fc6_single")
 
-    # probe_fc16(addr_pct, current, value, works)
+    # probe_fc16(client, unit_id, addr_pct, current, value, works)
 
     probe_ena_first(client, unit_id, addr_ena, addr_pct, value, works)
-    current = dump_block(client, unit_id, data_start)
+    dump_block(client, unit_id, data_start)
     probe_ena_first(client, unit_id, addr_ena, addr_pct, 100, works, 1)
     probe_ena_first(client, unit_id, addr_ena, addr_pct, 100, works, 0)
-    current = dump_block(client, unit_id, data_start)
+    dump_block(client, unit_id, data_start)
 
     # probe_setp_first(client, unit_id, addr_ena, addr_pct, value, works)
     # probe_setp_first(client, unit_id, addr_ena, addr_pct, 100, works, 0)
@@ -228,7 +228,14 @@ def probe_setp_first(client, unit_id: int, addr_ena: int, addr_pct: int, value: 
             works.append("enable_writable after setpoint")
 
 
-def probe_fc16(addr_pct: int, current: dict[Any, Any], value: int, works: list[str]):
+def probe_fc16(
+    client,
+    unit_id: int,
+    addr_pct: int,
+    current: dict[Any, Any],
+    value: int,
+    works: list[str],
+):
     # 2. FC16 with a single register. Same address, different function code.
     if attempt(
             f"FC16 write_registers({addr_pct}, [{value}])",

@@ -251,7 +251,7 @@ def test_echtes_geraet_invout_p_liegt_nicht_in_devices_local():
 
 
 def test_echtes_geraet_hat_keine_alten_kandidaten_in_devices_local():
-    """This is exactly why the old detection failed."""
+    """Exactly the reason the old detection failed."""
     alte_kandidaten = ["Inverter:P_AC", "InvOut_P", "AC_P", "P_AC"]
     assert not [c for c in alte_kandidaten if c in REAL_PROCESS_DATA["devices:local"]]
 

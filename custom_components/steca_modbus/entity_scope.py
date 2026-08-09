@@ -165,7 +165,7 @@ def enabled(scope: str, candidate: ScopeCandidate) -> bool:
 
 
 def resolve(scope: str, candidate: ScopeCandidate) -> tuple[bool, bool]:
-    """Convenience wrapper: ``(create_it, enable_it)``."""
+    """Return ``(create_it, enable_it)`` for one candidate in one go."""
     return include(scope, candidate), enabled(scope, candidate)
 
 

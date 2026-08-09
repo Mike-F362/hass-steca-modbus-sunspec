@@ -102,7 +102,7 @@ def test_modell_103_echte_registerwerte():
 
 
 def test_modell_103_w_ist_die_ac_wirkleistung():
-    """This field is the SunSpec fallback for AC output power."""
+    """The field serving as SunSpec fallback for AC output power."""
     punkt = next(p for p in MODEL_103.points if p.key == "W")
     assert punkt.device_class == "power"
     assert punkt.unit == "W"

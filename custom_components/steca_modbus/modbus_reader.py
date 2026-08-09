@@ -25,7 +25,7 @@ from dataclasses import dataclass
 import logging
 import math
 import struct
-from typing import Any
+from typing import Any, cast
 
 from .modbus_hub import ModbusHub
 from .sunspec_models import SKIP_MODELS, SUNSPEC_MODELS, SunSpecModel, SunSpecPoint
@@ -45,6 +45,8 @@ RAW_KEY = "_raw"
 
 @dataclass
 class ModelLocation:
+    """Where one SunSpec model sits in the register map."""
+
     model_id: int
     start_register: int  # first data register (after ID and L)
     length: int  # the L value: register count after the L register
@@ -60,9 +62,12 @@ def _combine32(hi: int, lo: int) -> int:
     return ((hi & 0xFFFF) << 16) | (lo & 0xFFFF)
 
 
-def _decode_raw(point: SunSpecPoint, words: list[int | None]) -> Any:
-    if any(w is None for w in words):
+def _decode_raw(point: SunSpecPoint, raw_words: list[int | None]) -> Any:
+    if any(w is None for w in raw_words):
         return None
+    # Every element is an int past the guard above, but the guard is not a
+    # narrowing form mypy understands.
+    words = cast("list[int]", raw_words)
     t = point.type
     if t == "pad":
         return None
@@ -173,6 +178,7 @@ class SunSpecReader:
 
     @property
     def hub(self) -> ModbusHub:
+        """The shared connection, so the writer can reuse it."""
         return self._hub
 
     async def _read_block(self, address: int, count: int) -> list[int] | None:
@@ -190,8 +196,11 @@ class SunSpecReader:
         return values
 
     async def async_discover(self) -> dict[int, ModelLocation]:
-        """Walk the SunSpec model chain, remembering address and length
-        of every supported model (model 123 is skipped)."""
+        """Walk the SunSpec model chain.
+
+        Remembers address and length of every supported model; model 123 is
+        skipped, it is handled write-only by modbus_writer.
+        """
         # No lock here: the hub serialises every request already.
         current = self._base_register
         header = await self._read_block(current, 2)
@@ -232,8 +241,9 @@ class SunSpecReader:
             return None
 
         length = min(loc.length, _MAX_READ_COUNT)
-        registers: list[int | None] | None = await self._read_block(
-            loc.start_register, length
+        whole_block = await self._read_block(loc.start_register, length)
+        registers: list[int | None] | None = (
+            list(whole_block) if whole_block is not None else None
         )
         if registers is None or len(registers) < model.fixed_length:
             registers = await self._read_individually(loc.start_register, loc.length)
@@ -286,4 +296,5 @@ class SunSpecReader:
         return result
 
     async def async_close(self) -> None:
+        """Close the shared connection."""
         await self._hub.async_close()

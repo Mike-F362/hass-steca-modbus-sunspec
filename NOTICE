@@ -1,0 +1,22 @@
+Trademark notice
+================
+
+Steca and coolcept are trademarks of Steca Elektronik GmbH. KOSTAL and
+Plenticore are trademarks of KOSTAL Industrie Elektrik GmbH & Co. KG. SunSpec
+is a trademark of the SunSpec Alliance. Home Assistant is a trademark of the
+Home Assistant project.
+
+This project is unofficial. It is not affiliated with, endorsed by or
+authorised by any of the above. The names are used only to identify the
+hardware and the protocols this software interoperates with, which is
+nominative use and not a claim to the marks.
+
+The MIT licence in LICENSE covers the source code of this project. It grants
+no rights whatsoever to the above trademarks. No logo or other branding asset
+is distributed in this repository; the Home Assistant integration icon is
+submitted separately to https://github.com/home-assistant/brands.
+
+The SunSpec register layouts in custom_components/steca_modbus/sunspec_models.py
+are derived from the publicly published SunSpec model definitions
+(https://github.com/sunspec/models) and from the register scan of the author's
+own device. They describe an open, published interface.

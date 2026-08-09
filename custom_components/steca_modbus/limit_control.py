@@ -47,12 +47,14 @@ class LimitControl:
         return remove_listener
 
     def async_update_listeners(self) -> None:
+        """Notify the entities that the setpoint or the flag changed."""
         for callback in list(self._listeners):
             callback()
 
     # -- write operations -------------------------------------------------
 
     async def async_set_limit(self, percent: float) -> None:
+        """Write a new active power limit, clamped to 0..100 %."""
         value = max(0, min(100, round(percent)))
         await self.writer.set_limit(value)
         self.current_setpoint_pct = float(value)
@@ -60,6 +62,7 @@ class LimitControl:
         self.async_update_listeners()
 
     async def async_disable_regulation(self) -> None:
+        """Hand control back to the inverter and clear the enable flag."""
         await self.writer.disable()
         self.current_setpoint_pct = 100.0
         self.regulation_enabled = False
@@ -67,9 +70,11 @@ class LimitControl:
         self.async_update_listeners()
 
     async def async_enable_regulation(self) -> None:
+        """Allow the controller to write again; it sets the value itself."""
         self.regulation_enabled = True
         _LOGGER.info("Curtailment enabled")
         self.async_update_listeners()
 
     async def async_close(self) -> None:
+        """Close the underlying writer."""
         await self.writer.async_close()

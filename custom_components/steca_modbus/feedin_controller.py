@@ -36,6 +36,8 @@ _BACKOFF_MAX_S = 900.0
 
 @dataclass
 class ControllerConfig:
+    """Everything the control loop needs, resolved from entry data."""
+
     grid_sensor_entity_id: str
     invert_grid_sign: bool
     peak_power_wp: float
@@ -47,6 +49,8 @@ class ControllerConfig:
 
 
 class FeedInController:
+    """Regulates the inverter limit against a grid power sensor."""
+
     def __init__(
         self,
         hass: HomeAssistant,
@@ -74,6 +78,7 @@ class FeedInController:
 
     @property
     def target_export_w(self) -> float:
+        """Return the export limit in watts the loop regulates against."""
         if self.config.peak_power_wp <= 0:
             return 0.0
         return target_export_w(
@@ -81,6 +86,7 @@ class FeedInController:
         )
 
     async def async_start(self) -> None:
+        """Subscribe to the grid sensor and start the periodic cycle."""
         if self.config.peak_power_wp <= 0:
             _LOGGER.error(
                 "Plant power is %s Wp, so regulation is disabled. Set a value "
@@ -118,6 +124,7 @@ class FeedInController:
         )
 
     async def async_stop(self) -> None:
+        """Unsubscribe from sensor and timer; leaves the inverter as it is."""
         if self._unsub_state:
             self._unsub_state()
             self._unsub_state = None

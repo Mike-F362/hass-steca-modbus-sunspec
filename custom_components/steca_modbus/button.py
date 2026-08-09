@@ -23,6 +23,7 @@ from .sensor import unique_id_of
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
+    """Set up the button platform for one config entry."""
     runtime = hass.data[const.DOMAIN][entry.entry_id]
 
     entities = [
@@ -63,6 +64,7 @@ class RediscoverButton(ButtonEntity):
         )
 
     async def async_press(self) -> None:
+        """Re-run discovery and reload the entry."""
         from . import async_rediscover_entry
 
         await async_rediscover_entry(self._hass, self._entry)

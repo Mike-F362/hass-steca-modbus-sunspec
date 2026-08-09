@@ -54,6 +54,7 @@ class PlannedEntity:
 
     @property
     def key(self) -> str:
+        """Shorthand for the underlying candidate key."""
         return self.candidate.key
 
 
@@ -136,10 +137,12 @@ def available_api_definitions(runtime: Any) -> list[ApiSensorDef]:
 
 
 def available_api_keys(runtime: Any) -> set[str]:
+    """Return the keys of every web API sensor the device actually reports."""
     return {d.key for d in available_api_definitions(runtime)}
 
 
 def available_sunspec_models(runtime: Any) -> set[int]:
+    """Return the SunSpec model ids found on the device."""
     coordinator = getattr(runtime, "sunspec_coordinator", None)
     if coordinator is None:
         return set()
@@ -147,7 +150,7 @@ def available_sunspec_models(runtime: Any) -> set[int]:
 
 
 def mppt_module_count(runtime: Any) -> int:
-    """Number of MPP trackers the device reported in model 160."""
+    """Return the number of MPP trackers the device reported in model 160."""
     coordinator = getattr(runtime, "sunspec_coordinator", None)
     if coordinator is None:
         return 0
@@ -234,16 +237,16 @@ def plan(runtime: Any) -> list[PlannedEntity]:
             covered_api_keys.add(definition.api_key)
 
     # 2. Web API sensors that no combined sensor already covers.
-    for definition in available_api_definitions(runtime):
-        if definition.key in covered_api_keys:
+    for api_definition in available_api_definitions(runtime):
+        if api_definition.key in covered_api_keys:
             continue
         planned.append(
             PlannedEntity(
                 platform=PLATFORM_SENSOR,
                 kind=KIND_API,
-                candidate=_api_candidate(definition),
-                definition=definition,
-                diagnostic=definition.diagnostic,
+                candidate=_api_candidate(api_definition),
+                definition=api_definition,
+                diagnostic=api_definition.diagnostic,
             )
         )
 

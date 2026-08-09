@@ -9,6 +9,33 @@ kept deliberately: the wrong turns explain why the code looks the way it does,
 and they are a reminder of how easily a plausible story survives without
 evidence from the device.
 
+## [1.9.3] - 2026-08-08
+
+### Added
+- `pyproject.toml` holding the ruff and mypy configuration; `ruff.toml` is gone.
+  The rule set now matches the sibling `hass-mitnetz-edm` repository and adds
+  pep8-naming, flake8-builtins, use-pathlib, unused-arguments and **pydocstyle**.
+  Every public class, method and function in `custom_components/` is documented.
+- mypy runs clean over `custom_components/` and is part of CI.
+- `NOTICE` with the trademark statement, and `README_de.md`.
+- CI: pinned `permissions`, `concurrency`, a weekly scheduled run, coverage
+  reporting, and a mypy job. Ruff now lints the whole repository rather than
+  only `custom_components/`.
+
+### Changed
+- `hacs.json` declares Home Assistant **2024.11.0** as the minimum. The options
+  flow is constructed without a config entry and relies on
+  `OptionsFlow.config_entry`, which the framework only provides from that
+  release; the previously declared 2024.6.0 would have raised `AttributeError`.
+- `manifest.json` no longer claims `quality_scale: silver`. That grade is
+  awarded in the Home Assistant core review process, which this integration has
+  not been through.
+
+### Fixed
+- `test_scripts/probe_write.py`: `probe_fc16()` referenced `client` and
+  `unit_id`, which are not in its scope. The call site was commented out, so the
+  `NameError` only waited for whoever enabled it next.
+
 ## [1.9.2] - 2026-08-08
 
 ### Changed

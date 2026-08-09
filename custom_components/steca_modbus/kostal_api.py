@@ -129,6 +129,8 @@ def _als_zahl(pd: Any) -> float | None:
 
 
 class KostalApiReader:
+    """Reads process data from the Kostal web API via pykoplenti."""
+
     def __init__(
         self,
         host: str,
@@ -393,6 +395,7 @@ class KostalApiReader:
         return requested
 
     async def async_get_data(self) -> dict[str, Any]:
+        """Fetch one round of process data, module-qualified."""
         client = await self._ensure_client()
         requested = self._requested_by_module()
 
@@ -439,7 +442,7 @@ class KostalApiReader:
         return data
 
     async def async_test(self) -> dict[str, Any]:
-        """Connection test for the config flow.
+        """Test the connection for the config flow.
 
         Returns the detected nominal power among other things, so the flow
         can offer it as the default plant power.
@@ -453,6 +456,7 @@ class KostalApiReader:
         }
 
     async def async_close(self) -> None:
+        """Close the HTTP session, ignoring errors on the way out."""
         if self._client is not None:
             with contextlib.suppress(Exception):
                 await self._client.logout()

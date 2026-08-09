@@ -21,6 +21,7 @@ from .sensor import unique_id_of
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
+    """Set up the number platform for one config entry."""
     runtime = hass.data[const.DOMAIN][entry.entry_id]
 
     factories = {
@@ -69,6 +70,7 @@ class FeedinLimitNumber(NumberEntity, RestoreEntity):
         self._attr_device_info = _device_info(runtime, entry)
 
     async def async_added_to_hass(self) -> None:
+        """Restore the threshold the user last set."""
         await super().async_added_to_hass()
         last = await self.async_get_last_state()
         if last and last.state not in ("unknown", "unavailable"):
@@ -81,9 +83,11 @@ class FeedinLimitNumber(NumberEntity, RestoreEntity):
 
     @property
     def native_value(self) -> float:
+        """Return the configured feed-in threshold in percent."""
         return self._value
 
     async def async_set_native_value(self, value: float) -> None:
+        """Store the new threshold and re-run the control loop at once."""
         self._value = value
         await self._controller.async_set_feedin_limit_percent(value)
         self.async_write_ha_state()
@@ -107,6 +111,7 @@ class ManualSetpointNumber(NumberEntity):
         self._attr_device_info = _device_info(runtime, entry)
 
     async def async_added_to_hass(self) -> None:
+        """Follow the LimitControl, which is not a coordinator itself."""
         await super().async_added_to_hass()
         # LimitControl is not a DataUpdateCoordinator, but offers the same
         # listener contract, so the entity follows every write.
@@ -116,8 +121,10 @@ class ManualSetpointNumber(NumberEntity):
 
     @property
     def native_value(self) -> float:
+        """Return the setpoint last written to the inverter."""
         return self._control.current_setpoint_pct
 
     async def async_set_native_value(self, value: float) -> None:
+        """Write a manual setpoint, bypassing the control loop."""
         await self._control.async_set_limit(value)
         self.async_write_ha_state()

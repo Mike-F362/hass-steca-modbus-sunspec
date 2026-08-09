@@ -1,7 +1,17 @@
-# Steca / Kostal SunSpec
+# Steca / Kostal SunSpec - Home Assistant integration
 
 [![CI](https://github.com/Mike-F362/hass-steca-modbus-sunspec/actions/workflows/ci.yml/badge.svg)](https://github.com/Mike-F362/hass-steca-modbus-sunspec/actions/workflows/ci.yml)
 [![hacs](https://img.shields.io/badge/HACS-custom-41BDF5.svg)](https://hacs.xyz)
+
+> Steca and coolcept are trademarks of Steca Elektronik GmbH, KOSTAL and
+> Plenticore of KOSTAL Industrie Elektrik GmbH & Co. KG, SunSpec of the SunSpec
+> Alliance. The names identify the hardware and protocols this integration
+> talks to. The project is unofficial, not affiliated with any of them and not
+> endorsed or authorised by them. This repository contains no logo; the
+> integration icon is submitted separately to
+> [home-assistant/brands](https://github.com/home-assistant/brands).
+
+*Deutsche Fassung: [README_de.md](README_de.md)*
 
 Home Assistant integration for Steca inverters that speak standard SunSpec
 over Modbus TCP and additionally expose the Kostal web API - the Steca 7013
@@ -172,8 +182,9 @@ datum the device reports, module-qualified, in exactly the notation the
 ```bash
 pip install -r requirements-test.txt
 pytest                    # 683 hermetic unit tests, no Home Assistant needed
-ruff check custom_components/
-ruff format custom_components/
+ruff check .
+ruff format --check .
+mypy custom_components/
 ```
 
 `tests/` stubs Home Assistant so the suite is independent of the installed
@@ -188,9 +199,8 @@ diagnoses that turned out to be wrong along the way.
 
 Developed with the assistance of Claude (Anthropic).
 
-Not affiliated with, endorsed by, or supported by Steca or Kostal. SunSpec is
-a trademark of the SunSpec Alliance.
-
 ## Licence
 
-MIT - see [LICENSE](LICENSE).
+[MIT](LICENSE). Steca, KOSTAL, Plenticore and SunSpec are trademarks of their
+respective owners; this project is unofficial and not affiliated with any of
+them. See [NOTICE](NOTICE).

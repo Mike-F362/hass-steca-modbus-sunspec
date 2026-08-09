@@ -267,7 +267,7 @@ def test_minimal_legt_nur_den_kernsatz_an():
 
 
 def test_stufen_sind_monoton():
-    """minimal <= default <= all <= verbose, sowohl angelegt als auch aktiv."""
+    """Minimal <= default <= all <= verbose, sowohl angelegt als auch aktiv."""
     report = scope_report.report(make_runtime())
     created = [report[s]["created"] for s in ENTITY_SCOPES]
     enabled = [report[s]["enabled"] for s in ENTITY_SCOPES]

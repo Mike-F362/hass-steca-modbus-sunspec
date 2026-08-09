@@ -68,6 +68,7 @@ class ModbusHub:
 
     @property
     def connected(self) -> bool:
+        """Whether the shared client currently holds a TCP connection."""
         return bool(getattr(self._client, "connected", False))
 
     async def _ensure_connected(self) -> None:
@@ -115,12 +116,13 @@ class ModbusHub:
             )
 
     async def async_test(self) -> None:
-        """Connection test - writes nothing, only checks reachability."""
+        """Check reachability without writing anything."""
         async with self._lock:
             await self._client.connect()
             if not self._client.connected:
                 raise ConnectionError(f"Modbus not reachable: {self.host}:{self.port}")
 
     async def async_close(self) -> None:
+        """Close the shared connection."""
         async with self._lock:
             self._client.close()

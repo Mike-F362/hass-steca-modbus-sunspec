@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.test_entity_scope import DEVICE_MODULES, make_runtime
 
 from custom_components.steca_modbus import (
     StecaRuntimeData,
@@ -24,7 +25,6 @@ from custom_components.steca_modbus.const import (
     SCOPE_ALL,
     WRITE_PLATFORMS,
 )
-from tests.test_entity_scope import DEVICE_MODULES, make_runtime
 
 # ── Platform selection ──────────────────────────────────────────────────────
 

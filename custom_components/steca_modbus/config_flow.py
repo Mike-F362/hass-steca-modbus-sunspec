@@ -85,7 +85,11 @@ async def _probe_web_api(host: str, password: str) -> tuple[bool, dict[str, Any]
         await api.async_close()
 
 
-class StecaConfigFlow(config_entries.ConfigFlow, domain=const.DOMAIN):
+# Home Assistant reads `domain` in ConfigFlow.__init_subclass__; mypy only
+# sees object.__init_subclass__ because HA ships no stubs for it.
+class StecaConfigFlow(config_entries.ConfigFlow, domain=const.DOMAIN):  # type: ignore[call-arg]
+    """Set up an inverter: probe both sources, then ask for the regulation."""
+
     # 2: password optional, source flags and entity scope added. No migration
     # is provided - existing entries must be removed and re-added.
     VERSION = 2
@@ -98,6 +102,7 @@ class StecaConfigFlow(config_entries.ConfigFlow, domain=const.DOMAIN):
         self._sunspec_models: list[int] = []
 
     async def async_step_user(self, user_input=None):
+        """Ask for host and credentials, then probe Modbus and the web API."""
         errors = {}
         if user_input is not None:
             self._has_modbus, self._sunspec_models = await _probe_modbus(
@@ -183,6 +188,7 @@ class StecaConfigFlow(config_entries.ConfigFlow, domain=const.DOMAIN):
         )
 
     async def async_step_control(self, user_input=None):
+        """Ask for the curtailment settings and create the entry."""
         if user_input is not None:
             return self.async_create_entry(
                 title=self._connection_data[CONF_NAME],
@@ -227,11 +233,14 @@ class StecaConfigFlow(config_entries.ConfigFlow, domain=const.DOMAIN):
 
     @staticmethod
     @callback
-    def async_get_options_flow(config_entry):
+    def async_get_options_flow(config_entry):  # noqa: ARG004 - Home Assistant passes the entry positionally
+        """Return the options flow handler."""
         return StecaOptionsFlow()
 
 
 class StecaOptionsFlow(config_entries.OptionsFlow):
+    """Change intervals, entity scope, AC power ID and the regulation."""
+
     def _ac_power_id_selector(self, current_value: str):
         """Dropdown for the AC power ID.
 
@@ -264,6 +273,7 @@ class StecaOptionsFlow(config_entries.OptionsFlow):
         )
 
     async def async_step_init(self, user_input=None):
+        """Show the options form and store the result."""
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
         current = {**self.config_entry.data, **self.config_entry.options}

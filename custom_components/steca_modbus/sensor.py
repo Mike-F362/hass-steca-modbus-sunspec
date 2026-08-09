@@ -75,6 +75,7 @@ _NUMERIC_DEVICE_CLASSES = _MEASUREMENT_DEVICE_CLASSES | _TOTAL_INCREASING_DEVICE
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
+    """Set up the sensor platform for one config entry."""
     runtime = hass.data[const.DOMAIN][entry.entry_id]
 
     entities: list[SensorEntity] = []
@@ -289,7 +290,7 @@ class _StecaSensorBase(_SafeStateMixin, CoordinatorEntity, SensorEntity):
     def _sunspec_undecoded(
         self, model_id: int, field: str, module_index: int | None = None
     ) -> Any:
-        """The value as read from the register, before symbol/scale decoding."""
+        """Return the raw register value, before symbol and scale decoding."""
         if self._sunspec_coordinator is None:
             return None
         data = self._sunspec_coordinator.data or {}
@@ -367,6 +368,7 @@ class CombinedSensor(_StecaSensorBase):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
+        """Both raw source values plus which one won."""
         wert_sunspec = self._wert_sunspec
         wert_api = self._wert_api
 
@@ -426,6 +428,7 @@ class ApiSensor(_StecaSensorBase):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
+        """Which web API datum this sensor reads."""
         attrs: dict[str, Any] = {
             "source": "Web API (pykoplenti)",
             "process_datum": self._def.key,
@@ -488,6 +491,7 @@ class ModbusSetpointSensor(_StecaSensorBase):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
+        """The last value written; register 40217 cannot be read back."""
         api_value = self._api_value
         return {
             "source": (
@@ -519,6 +523,7 @@ class TargetExportSensor(_StecaSensorBase):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
+        """The inputs the target export is computed from."""
         return {
             "source": "calculated (Wp x threshold%)",
             "peak_power_wp": self._controller.config.peak_power_wp,
@@ -543,6 +548,7 @@ class RegulationStatusSensor(_StecaSensorBase):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
+        """Why the controller did or did not write in the last cycle."""
         cfg = self._controller.config
         control = self._control
         writer = getattr(control, "writer", None) if control else None
@@ -577,7 +583,7 @@ class RegulationStatusSensor(_StecaSensorBase):
 
 
 class AvailableIdsSensor(_StecaSensorBase):
-    """Diagnostics: which process data IDs does the device deliver?
+    """Diagnostics listing the process data IDs the device delivers.
 
     The state is the detected AC power source as "module/id". The attributes
     list every available ID module-qualified - exactly the spelling the
@@ -599,6 +605,7 @@ class AvailableIdsSensor(_StecaSensorBase):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
+        """Every process data ID the device reports, by module."""
         ids = list(getattr(self._api, "available_ids", []) or [])
         by_module = dict(getattr(self._api, "available_by_module", {}) or {})
         sensor_defs = list(getattr(self._api, "sensor_defs", []) or [])
@@ -676,6 +683,7 @@ class SunSpecPointSensor(_StecaSensorBase):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
+        """Which SunSpec model and field back this sensor."""
         attrs: dict[str, Any] = {
             "source": f"SunSpec Modbus, model {self._model_id}",
             "description": self._point.description,
@@ -730,6 +738,7 @@ class SunSpecMpptSensor(_StecaSensorBase):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
+        """Which MPPT tracker of model 160 this sensor reads."""
         attrs: dict[str, Any] = {
             "source": "SunSpec Modbus, model 160 (MPPT)",
             "description": self._point.description,

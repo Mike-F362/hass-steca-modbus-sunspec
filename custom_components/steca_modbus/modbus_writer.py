@@ -82,6 +82,8 @@ def _describe(result) -> str:
 
 
 class ModbusWriter:
+    """Writes the curtailment registers in the order the device demands."""
+
     def __init__(
         self,
         host: str,
@@ -107,6 +109,7 @@ class ModbusWriter:
 
     @property
     def hub(self) -> ModbusHub:
+        """The shared connection, so the reader can reuse it."""
         return self._hub
 
     @property
@@ -264,8 +267,9 @@ class ModbusWriter:
         return True
 
     async def async_close(self) -> None:
+        """Close the shared connection."""
         await self._hub.async_close()
 
     async def async_test(self) -> None:
-        """Connection test - writes nothing, only checks TCP reachability."""
+        """Check TCP reachability without writing anything."""
         await self._hub.async_test()

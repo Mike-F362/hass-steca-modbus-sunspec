@@ -6,6 +6,7 @@ official Kostal integration creates).
 """
 
 import pytest
+from tests.test_kostal_api import REAL_PROCESS_DATA
 
 from custom_components.steca_modbus.api_sensors import (
     API_SENSOR_CATALOG,
@@ -16,7 +17,6 @@ from custom_components.steca_modbus.api_sensors import (
     matching_definitions,
 )
 from custom_components.steca_modbus.combined_sensors import COVERED_API_KEYS
-from tests.test_kostal_api import REAL_PROCESS_DATA
 
 VALID_DEVICE_CLASSES = {
     None,

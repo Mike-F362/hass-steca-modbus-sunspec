@@ -200,8 +200,10 @@ COVERED_API_KEYS: frozenset[str] = frozenset(
 
 # SunSpec fields covered by a combined sensor:
 # {model_id: {field}}, or the repeating block for model 160.
-COVERED_SUNSPEC_FIELDS: dict[int, frozenset[str]] = {}
+_covered_fields: dict[int, set[str]] = {}
 for _d in COMBINED_SENSORS:
     if _d.sunspec_model is not None and _d.sunspec_field:
-        COVERED_SUNSPEC_FIELDS.setdefault(_d.sunspec_model, set()).add(_d.sunspec_field)
-COVERED_SUNSPEC_FIELDS = {k: frozenset(v) for k, v in COVERED_SUNSPEC_FIELDS.items()}
+        _covered_fields.setdefault(_d.sunspec_model, set()).add(_d.sunspec_field)
+COVERED_SUNSPEC_FIELDS: dict[int, frozenset[str]] = {
+    k: frozenset(v) for k, v in _covered_fields.items()
+}

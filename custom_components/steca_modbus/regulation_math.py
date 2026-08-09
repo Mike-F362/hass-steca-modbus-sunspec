@@ -15,6 +15,8 @@ class RegulationError(ValueError):
 
 @dataclass(frozen=True)
 class RegulationInput:
+    """One snapshot of everything the control law needs."""
+
     grid_power_raw: float  # Rohwert des Netz-Sensors
     invert_sign: bool  # True: negativ = Einspeisung
     peak_power_wp: float  # WR-/Anlagen-Nennleistung
@@ -27,6 +29,8 @@ class RegulationInput:
 
 @dataclass(frozen=True)
 class RegulationResult:
+    """What the control law decided for this cycle."""
+
     should_write: bool
     target_pct: float
     export_w: float
@@ -42,6 +46,7 @@ def normalize_export(raw: float, invert_sign: bool) -> float:
 
 
 def target_export_w(peak_power_wp: float, feedin_limit_percent: float) -> float:
+    """Return the export limit in watts for a plant rating and a threshold."""
     return peak_power_wp * feedin_limit_percent / 100.0
 
 

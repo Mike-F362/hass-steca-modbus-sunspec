@@ -158,8 +158,10 @@ async def test_disable_bei_unlesbarem_flag_schreibt_nur_das_flag():
 
 
 async def test_enable_flag_ist_lesbar():
-    """Unlike the setpoint, this register can be read - that is what makes
-    the safe switch-off sequence possible."""
+    """Unlike the setpoint, this register can be read.
+
+    That is what makes the safe switch-off sequence possible.
+    """
     w, _hub, _ = make_writer(enabled=1)
     assert await w.async_is_enabled() is True
 

@@ -1,5 +1,6 @@
-"""SunSpec model definitions (register layouts) for the model tables
-found on the Steca inverter by the register scan.
+"""SunSpec model definitions: the register layouts of the model tables.
+
+These are the tables the register scan found on the Steca inverter.
 
 Sources:
 - model 1   (common):    SunSpec Common Model Specification (standard layout)

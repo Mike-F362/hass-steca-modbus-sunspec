@@ -30,6 +30,12 @@ real module structure of the device**, taken from the diagnostics of the
 official Kostal integration. `test_api_sensors.py` imports it so catalogue
 changes are checked against the real device immediately.
 
+`tests/__init__.py` exists for one reason: pytest-homeassistant-custom-component
+installs a top-level `tests` package into site-packages. Without an
+`__init__.py` this directory is only a namespace package, which loses against
+that one, and the cross-module imports fail with a misleading
+"No module named 'tests.test_kostal_api'".
+
 ### Why the suite stubs Home Assistant
 
 `tests/conftest.py` installs stubs for `homeassistant.*` and **deliberately

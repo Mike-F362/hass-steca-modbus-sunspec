@@ -32,6 +32,11 @@ evidence from the device.
   not been through.
 
 ### Fixed
+- `tests/__init__.py` added. Without it `tests` was a namespace package, which
+  a real `tests` package in site-packages shadows -
+  pytest-homeassistant-custom-component installs exactly that. The suite then
+  failed to collect with "No module named 'tests.test_kostal_api'" in any
+  environment that has PHCC installed, such as the container test runner.
 - `test_scripts/probe_write.py`: `probe_fc16()` referenced `client` and
   `unit_id`, which are not in its scope. The call site was commented out, so the
   `NameError` only waited for whoever enabled it next.

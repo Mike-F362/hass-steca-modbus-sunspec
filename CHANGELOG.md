@@ -9,9 +9,45 @@ kept deliberately: the wrong turns explain why the code looks the way it does,
 and they are a reminder of how easily a plausible story survives without
 evidence from the device.
 
-## [1.9.4] - 2026-08-09
+Because this is a Home Assistant integration rather than a library, "breaking"
+means anything that changes entity IDs, unique IDs, units, state classes or
+attribute keys - that is what silently breaks a user's dashboards, automations
+and recorded history.
 
-### Fixed
+## [1.0.0] - 2026-08-09
+
+First public release.
+
+Everything below this entry happened before the repository was published. The
+numbers ran up to 1.9.4 while the integration was developed against a single
+device, so the version restarts here rather than shipping a first release
+labelled 1.9. Nothing was installed from a public source under the old
+numbers; the entries are kept because they document how the code got to be the
+way it is.
+
+What the release contains:
+
+- Reads a Steca 7013 (Kostal Plenticore platform) from two independent
+  sources - SunSpec over Modbus TCP and the Kostal web API - and creates a
+  single entity where both provide the same value, Modbus first.
+- Dynamic curtailment of the feed-in power against a grid sensor, via the
+  write sequence verified on the device (enable flag first, then the setpoint,
+  FC6 only).
+- Four selectable entity scopes from `minimal` to `verbose`, re-evaluated on
+  every setup; entities exist only for process data the device actually
+  reports, and discovery is cumulative.
+- Rediscovery as a service and a button, without removing the entry.
+- 683 hermetic unit tests plus a Home Assistant integration suite; ruff, mypy,
+  hassfest and the HACS validator run in CI.
+
+Known limitation: the web API is read-only for a normal user account, so
+curtailment requires Modbus.
+
+## Pre-release history
+
+### [1.9.4] - 2026-08-09
+
+#### Fixed
 - Three type errors that only surfaced once mypy ran against a real, current
   Home Assistant in CI - the sandbox used during development caps out at HA
   2023.7.3, where none of them appear:
@@ -26,9 +62,9 @@ evidence from the device.
   exists, ruff's src-detection classified it differently across versions, which
   produced a clean local run and a failing CI run on the same commit.
 
-## [1.9.3] - 2026-08-08
+### [1.9.3] - 2026-08-08
 
-### Added
+#### Added
 - `pyproject.toml` holding the ruff and mypy configuration; `ruff.toml` is gone.
   The rule set now matches the sibling `hass-mitnetz-edm` repository and adds
   pep8-naming, flake8-builtins, use-pathlib, unused-arguments and **pydocstyle**.
@@ -39,7 +75,7 @@ evidence from the device.
   reporting, and a mypy job. Ruff now lints the whole repository rather than
   only `custom_components/`.
 
-### Changed
+#### Changed
 - `hacs.json` declares Home Assistant **2024.11.0** as the minimum. The options
   flow is constructed without a config entry and relies on
   `OptionsFlow.config_entry`, which the framework only provides from that
@@ -48,7 +84,7 @@ evidence from the device.
   awarded in the Home Assistant core review process, which this integration has
   not been through.
 
-### Fixed
+#### Fixed
 - `tests/__init__.py` added. Without it `tests` was a namespace package, which
   a real `tests` package in site-packages shadows -
   pytest-homeassistant-custom-component installs exactly that. The suite then
@@ -58,9 +94,9 @@ evidence from the device.
   `unit_id`, which are not in its scope. The call site was commented out, so the
   `NameError` only waited for whoever enabled it next.
 
-## [1.9.2] - 2026-08-08
+### [1.9.2] - 2026-08-08
 
-### Changed
+#### Changed
 - Every docstring and code comment is English, in `custom_components/`,
   `tests/` and `tests_integration/`. The German test names are kept for now:
   renaming them would obscure the regression history without changing behaviour.
@@ -74,9 +110,9 @@ evidence from the device.
   by hand against the real inverter.
 - `tests_integration/test_regelung.py` renamed to `test_regulation.py`.
 
-## [1.9.1] - 2026-08-03
+### [1.9.1] - 2026-08-03
 
-### Added
+#### Added
 - Discovery results are now cumulative and stored on the config entry. The
   device does not advertise every process datum on every run - `scb:event/ErrMc`
   only appears once an error has occurred - so filtering against a single run
@@ -88,15 +124,15 @@ evidence from the device.
   README, this changelog, GitHub Actions running ruff, pytest, hassfest and the
   HACS validator, plus an issue template that asks for the probe output.
 
-### Changed
+#### Changed
 - All 264 entity display names are English.
 - Log messages, exception texts and the regulation status strings are English;
   the status strings are entity states, so they had to move with the rest.
 - `ruff check` and `ruff format` are clean across `custom_components/`.
 
-## [1.9.0] - 2026-08-03
+### [1.9.0] - 2026-08-03
 
-### Fixed
+#### Fixed
 - **Curtailment never worked.** The device refuses any write to `WMaxLimPct`
   (40217) while `WMaxLim_Ena` (40221) is 0, answering with ILLEGAL DATA
   ADDRESS. The integration wrote the setpoint first and the enable flag
@@ -107,40 +143,40 @@ evidence from the device.
 - The applied limit is read from the web API (`LimitEvuRel`); register 40217 is
   write-only and cannot be read back.
 
-### Removed
+#### Removed
 - The FC16 fallback and the whole write-strategy probing apparatus. Write
   Multiple Registers is rejected on these addresses regardless of ordering.
 - The pydevd debugger hook. PyCharm 2026.1 gained a debugpy-based engine
   (*Settings | Python | Debugger | Debugger mode*) plus an *Attach to DAP* run
   configuration, so the IDE and the container speak the same protocol.
 
-## [1.8.3] - 2026-08-03
+### [1.8.3] - 2026-08-03
 
-### Fixed
+#### Fixed
 - A rejected write latched the path as unsupported after the *first* failure,
   which also stopped all further Modbus traffic - so the rejection could never
   be observed in a log. Latching now needs three consecutive failures, every
   attempt is reported with its Modbus exception code, and `reset()` allows a
   retry.
 
-## [1.8.2] - 2026-08-03
+### [1.8.2] - 2026-08-03
 
-### Changed
+#### Changed
 - Reader and writer share one Modbus connection behind a single lock, the same
   shape Home Assistant's own hub uses. **This was based on a wrong diagnosis** -
   the writes failed because of the ordering, not the extra connection. The
   change is still correct and was kept.
 
-## [1.8.1] - 2026-08-03
+### [1.8.1] - 2026-08-03
 
-### Changed
+#### Changed
 - Failed limit writes back off exponentially (30 s to 15 min) instead of
   retrying every control cycle with a full traceback each time.
 - The status sensor no longer announces a limit that was never written.
 
-## [1.8.0] - 2026-08-03
+### [1.8.0] - 2026-08-03
 
-### Added
+#### Added
 - Both read sources are independently optional. Without Modbus no write
   entities are created at all, rather than leaving entities that can never
   work.
@@ -148,19 +184,19 @@ evidence from the device.
 - `steca_modbus.rediscover` service and a button entity to re-run discovery
   without removing the config entry.
 
-### Fixed
+#### Fixed
 - Enabling a disabled entity could kill it at runtime: unmapped SunSpec enum
   values were passed through unchanged and Home Assistant rejects a state that
   is not in `options`. States are now coerced against `device_class` and
   `options`, with the undecoded value kept in an attribute.
 
-### Changed
+#### Changed
 - **Breaking:** config schema version 2, no migration. Remove the integration
   and add it again.
 
-## [1.7.0] - 2026-08-02
+### [1.7.0] - 2026-08-02
 
-### Added
+#### Added
 - Full web API catalogue: energy per string and period, grid feed-in, home
   consumption by source, autarky, own-consumption rate, CO2, phase values,
   update and portal status.
@@ -168,19 +204,19 @@ evidence from the device.
   normalised to the same unit.
 - Separate polling intervals for Modbus (10 s) and the web API (30 s).
 
-## [1.6.0] - 2026-08-02
+### [1.6.0] - 2026-08-02
 
-### Fixed
+#### Fixed
 - **`sensor.*_wr_ausgangsleistung_ac` was permanently unknown.** The AC power
   lives in module `devices:local:ac`, but only `devices:local` was searched.
   Discovery, the candidate list and the cyclic fetch are now module-qualified
   (`module/id`).
 
-### Added
+#### Added
 - Merged the regulation and test work with the SunSpec register work from the
   parallel branch.
 
-## [1.5.0 and earlier]
+### [1.5.0 and earlier]
 
 Pre-repository development: SunSpec model definitions (1, 103, 120, 160, 802),
 the register scanner, the proportional controller, the feed-in threshold as a

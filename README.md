@@ -171,15 +171,38 @@ The diagnostic sensor **Available process data IDs** lists every process
 datum the device reports, module-qualified, in exactly the notation the
 *AC power id* option expects.
 
-### Byte order
+### Word order
 
-SunSpec requires **big-endian (ABCD)**. KOSTAL and Steca inverters ship set to
-**little-endian (CDAB) "Standard Modbus"**, where every 32-bit and float value
-decodes to nonsense. Switch it under *Settings > Modbus/Sunspec (TCP)*.
+The Modbus specification fixes the byte order *inside* a 16-bit register but
+says nothing about how a 32-bit value is spread across two of them, so vendors
+differ:
 
-The integration detects this rather than serving wrong numbers: if the
-identifier at the base register comes back byte-swapped, setup fails with a
-message naming the setting.
+| | register 0 | register 1 | |
+|---|---|---|---|
+| `ABCD` | AB | CD | big-endian, what SunSpec mandates |
+| `CDAB` | CD | AB | the two registers swapped |
+
+KOSTAL and Steca inverters ship set to CDAB (*"little-endian (CDAB) Standard
+Modbus"*, under *Settings > Modbus/Sunspec (TCP)*). **The integration handles
+both** - it does not require you to change the device.
+
+Detection is automatic and in this order:
+
+1. If the SunSpec identifier itself arrives with its two registers exchanged,
+   that settles it - and text fields are then swapped back too.
+2. Otherwise, on KOSTAL and Steca devices, register 5 reports the setting.
+   It is a 16-bit value, so its own reading cannot be garbled by the setting
+   it describes.
+3. Otherwise ABCD, as SunSpec mandates.
+
+The result and its source are in the attributes of the *Available process data
+IDs* sensor. The *32-bit word order* option overrides it, for the case where
+detection gets it wrong - the symptom being absurd power or energy readings
+while 16-bit values look fine.
+
+One layout is *not* corrected: `BADC`, bytes exchanged inside each register.
+No device is known to need it, and correcting it would be guesswork; setup
+fails with a message saying so.
 
 ## Other devices
 

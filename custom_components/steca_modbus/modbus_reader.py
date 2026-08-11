@@ -44,24 +44,44 @@ RAW_KEY = "_raw"
 
 
 class ByteOrderError(ConnectionError):
-    """The device answers, but not in the byte order SunSpec requires.
+    """The device orders multi-register values in a way we cannot decode.
 
-    KOSTAL inverters ship with "little-endian (CDAB) Standard Modbus" and have
-    to be switched to "big-endian (ABCD) Sunspec" under
-    Settings > Modbus/Sunspec (TCP). In CDAB mode the identifier at the base
-    register comes back byte-swapped and every 32-bit value would decode to
-    nonsense, so this is caught here rather than surfacing as wrong readings.
+    Word order (CDAB) is handled, see WORD_ORDER_LITTLE. This is raised for
+    the remaining case: bytes swapped *inside* each register (BADC), which no
+    device seen so far produces and which would be guesswork to correct.
     """
 
 
-# "SunS" as two big-endian registers. Byte-swapped it reads 0x7553 0x536E,
-# which is how a device in CDAB mode answers.
+# The name for the four common layouts numbers the bytes of a 32-bit
+# big-endian value: A is the most significant, D the least.
+#
+#   ABCD  register0 = AB, register1 = CD   standard, what SunSpec mandates
+#   CDAB  register0 = CD, register1 = AB   the two registers swapped
+#
+# Modbus itself fixes the byte order *within* a register (most significant
+# byte first) but says nothing about how a 32-bit value is spread across two
+# registers, which is why vendors differ. KOSTAL calls ABCD "big-endian
+# (ABCD) Sunspec" and CDAB "little-endian (CDAB) Standard Modbus", the
+# latter being the factory default.
+WORD_ORDER_BIG = "abcd"
+WORD_ORDER_LITTLE = "cdab"
+WORD_ORDER_AUTO = "auto"
+WORD_ORDERS = (WORD_ORDER_AUTO, WORD_ORDER_BIG, WORD_ORDER_LITTLE)
+
+# "SunS", the SunSpec identifier, as two registers.
 SUNS_MARKER = (0x5375, 0x6E53)
-SUNS_MARKER_SWAPPED = (0x7553, 0x536E)
+# The same four bytes with the two registers exchanged - what a device in
+# CDAB mode returns if the setting applies to this field as well.
+SUNS_MARKER_WORD_SWAPPED = (0x6E53, 0x5375)
+# The same four bytes with the bytes exchanged inside each register (BADC).
+# Not corrected, only recognised, so the error can say what was seen.
+SUNS_MARKER_BYTE_SWAPPED = (0x7553, 0x536E)
 
-
-def _swap_bytes(word: int) -> int:
-    return ((word & 0xFF) << 8) | ((word >> 8) & 0xFF)
+# KOSTAL/Steca proprietary register holding the byte order setting:
+# 0 = little-endian (CDAB), 1 = big-endian (ABCD). A plain 16-bit value, so
+# its own reading cannot be affected by the setting it reports. Absent on
+# other vendors' devices, hence best effort.
+KOSTAL_REG_BYTE_ORDER = 5
 
 
 @dataclass
@@ -79,11 +99,19 @@ def _to_signed(value: int, bits: int) -> int:
     return value
 
 
-def _combine32(hi: int, lo: int) -> int:
-    return ((hi & 0xFFFF) << 16) | (lo & 0xFFFF)
+def _combine32(first: int, second: int, word_order: str = WORD_ORDER_BIG) -> int:
+    """Join two registers into a 32-bit value, honouring the word order."""
+    if word_order == WORD_ORDER_LITTLE:
+        first, second = second, first
+    return ((first & 0xFFFF) << 16) | (second & 0xFFFF)
 
 
-def _decode_raw(point: SunSpecPoint, raw_words: list[int | None]) -> Any:
+def _decode_raw(
+    point: SunSpecPoint,
+    raw_words: list[int | None],
+    word_order: str = WORD_ORDER_BIG,
+    swap_strings: bool = False,
+) -> Any:
     if any(w is None for w in raw_words):
         return None
     # Every element is an int past the guard above, but the guard is not a
@@ -101,21 +129,33 @@ def _decode_raw(point: SunSpecPoint, raw_words: list[int | None]) -> Any:
     if t in ("count", "acc16"):
         return words[0]
     if t == "uint32":
-        v = _combine32(words[0], words[1])
+        v = _combine32(words[0], words[1], word_order)
         return None if v == _NAN_U32 else v
     if t == "acc32":
-        return _combine32(words[0], words[1])
+        return _combine32(words[0], words[1], word_order)
     if t == "int32":
-        v = _to_signed(_combine32(words[0], words[1]), 32)
+        v = _to_signed(_combine32(words[0], words[1], word_order), 32)
         return None if v == _NAN_I32 else v
     if t == "bitfield32":
-        v = _combine32(words[0], words[1])
+        v = _combine32(words[0], words[1], word_order)
         return None if v == _NAN_U32 else v
     if t == "float32":
-        raw = _combine32(words[0], words[1])
+        raw = _combine32(words[0], words[1], word_order)
         value = struct.unpack(">f", raw.to_bytes(4, "big"))[0]
         return None if math.isnan(value) else value
     if t == "string":
+        if swap_strings:
+            # Only when the identifier itself came back with its two
+            # registers exchanged: that is direct evidence this device
+            # swaps register pairs in text fields as well. Without that
+            # evidence strings are left alone - KOSTAL documents the byte
+            # order setting as applying to float-formatted registers.
+            swapped: list[int] = []
+            for i in range(0, len(words) - 1, 2):
+                swapped += [words[i + 1], words[i]]
+            if len(words) % 2:
+                swapped.append(words[-1])
+            words = swapped
         raw_bytes = b"".join(w.to_bytes(2, "big") for w in words)
         text = raw_bytes.split(b"\x00", 1)[0].decode("ascii", errors="replace").strip()
         return text or None
@@ -127,6 +167,8 @@ def _decode_points(
     points: tuple[SunSpecPoint, ...],
     registers: list[int | None],
     sf_overrides: dict[str, Any] | None = None,
+    word_order: str = WORD_ORDER_BIG,
+    swap_strings: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Decode a register block against a point list, including scaling.
 
@@ -138,7 +180,11 @@ def _decode_points(
     raw: dict[str, Any] = {}
     for p in points:
         words = registers[p.offset : p.offset + p.length]
-        raw[p.key] = _decode_raw(p, words) if len(words) == p.length else None
+        raw[p.key] = (
+            _decode_raw(p, words, word_order, swap_strings)
+            if len(words) == p.length
+            else None
+        )
 
     lookup = dict(sf_overrides or {})
     lookup.update(raw)
@@ -185,6 +231,7 @@ class SunSpecReader:
         unit_id: int,
         base_register: int = 40000,
         hub: ModbusHub | None = None,
+        word_order: str = WORD_ORDER_AUTO,
     ) -> None:
         self._host = host
         self._port = port
@@ -196,6 +243,17 @@ class SunSpecReader:
         # modbus_hub.py for the full story.
         self._hub = hub or ModbusHub(host, port, unit_id)
         # Models this integration can decode.
+        self._configured_word_order = word_order
+        # Resolved during discovery; "auto" is never left in place.
+        self.word_order = (
+            WORD_ORDER_BIG if word_order == WORD_ORDER_AUTO else word_order
+        )
+        # How the word order was arrived at, for the diagnostic sensor.
+        self.word_order_source = "default"
+        # Set only when the identifier itself arrived with its registers
+        # exchanged. See the string branch in _decode_raw for why that
+        # distinction matters.
+        self.swap_string_words = False
         self.models: dict[int, ModelLocation] = {}
         # Every model the device advertises, decodable or not. Model 123 is
         # in here but not in `models`: it is write-only, handled by
@@ -221,13 +279,68 @@ class SunSpecReader:
             await asyncio.sleep(0.01)
         return values
 
+    async def _read_kostal_word_order(self) -> str | None:
+        """Ask a KOSTAL/Steca device which word order it is set to.
+
+        Register 5 is a plain 16-bit value, so reading it cannot itself be
+        garbled by the setting it reports - unlike inferring the order from a
+        32-bit value. Other vendors do not have this register; anything
+        outside {0, 1} is therefore treated as "not this kind of device".
+        """
+        block = await self._read_block(KOSTAL_REG_BYTE_ORDER, 1)
+        if not block:
+            return None
+        value = block[0]
+        if value == 0:
+            return WORD_ORDER_LITTLE
+        if value == 1:
+            return WORD_ORDER_BIG
+        return None
+
+    async def _detect_word_order(self, marker: tuple[int, ...]) -> None:
+        """Settle on a word order and record where the answer came from."""
+        if self._configured_word_order != WORD_ORDER_AUTO:
+            self.word_order = self._configured_word_order
+            self.word_order_source = "configured"
+            return
+
+        # The identifier itself is the strongest signal when it is swapped:
+        # the device is demonstrably exchanging registers.
+        if marker == SUNS_MARKER_WORD_SWAPPED:
+            self.word_order = WORD_ORDER_LITTLE
+            self.word_order_source = "SunSpec identifier (registers swapped)"
+            self.swap_string_words = True
+        else:
+            from_device = await self._read_kostal_word_order()
+            if from_device is not None:
+                self.word_order = from_device
+                self.word_order_source = f"KOSTAL register {KOSTAL_REG_BYTE_ORDER}"
+            else:
+                self.word_order = WORD_ORDER_BIG
+                self.word_order_source = "default (SunSpec mandates ABCD)"
+
+        if self.word_order == WORD_ORDER_LITTLE:
+            _LOGGER.warning(
+                "The inverter delivers 32-bit values in little-endian (CDAB) "
+                "word order, source: %s. They are swapped back while "
+                "decoding, so readings are correct - but SunSpec mandates "
+                "big-endian (ABCD), and other tools reading this device may "
+                "not compensate. On KOSTAL and Steca inverters the setting is "
+                "Settings > Modbus/Sunspec (TCP).",
+                self.word_order_source,
+            )
+        else:
+            _LOGGER.debug(
+                "Word order %s, source: %s", self.word_order, self.word_order_source
+            )
+
     async def _find_marker(self) -> int:
         """Locate the "SunS" identifier and return the register after it.
 
         Two devices, two base addresses: the identifier sits at 40000 on some
-        and at 40001 on others, so both are tried. A readable but wrong
-        identifier is not treated as "absent" - if it matches byte-swapped,
-        the device is talking CDAB and says so.
+        and at 40001 on others, so both are tried. An identifier that reads
+        with its two registers exchanged still identifies a SunSpec device -
+        it just tells us the word order along the way.
         """
         last_read: tuple[int, ...] | None = None
         for base in (self._base_register, self._base_register + 1):
@@ -235,18 +348,19 @@ class SunSpecReader:
             if header is None:
                 continue
             words = tuple(header[:2])
-            if words == SUNS_MARKER:
+            if words in (SUNS_MARKER, SUNS_MARKER_WORD_SWAPPED):
+                await self._detect_word_order(words)
                 return base + 2
             last_read = words
-            if words == SUNS_MARKER_SWAPPED:
+            if words == SUNS_MARKER_BYTE_SWAPPED:
                 raise ByteOrderError(
-                    "The device answers at register "
-                    f"{base} with the SunSpec identifier byte-swapped "
+                    f"The device answers at register {base} with the SunSpec "
+                    f"identifier byte-swapped inside each register "
                     f"({words[0]:#06x} {words[1]:#06x} instead of "
-                    f"{SUNS_MARKER[0]:#06x} {SUNS_MARKER[1]:#06x}). "
-                    "It is set to little-endian (CDAB). SunSpec requires "
-                    "big-endian (ABCD); on KOSTAL and Steca inverters this is "
-                    "Settings > Modbus/Sunspec (TCP) > byte order."
+                    f"{SUNS_MARKER[0]:#06x} {SUNS_MARKER[1]:#06x}). That is "
+                    "BADC ordering, which this integration does not correct "
+                    "because no device is known to need it. Please open an "
+                    "issue with this message."
                 )
 
         if last_read is None:
@@ -320,7 +434,12 @@ class SunSpecReader:
             return None
 
         fixed = registers[: model.fixed_length]
-        data, fixed_raw = _decode_points(model.points, fixed)
+        data, fixed_raw = _decode_points(
+            model.points,
+            fixed,
+            word_order=self.word_order,
+            swap_strings=self.swap_string_words,
+        )
 
         if model.count_field and model.repeating_points and model.repeating_length:
             count_raw = data.get(model.count_field) or 0
@@ -340,7 +459,11 @@ class SunSpecReader:
                 # Scale factors for repeating-block fields (e.g. DCV_SF) live in
                 # the fixed block -> pass them in as sf_overrides.
                 module_result, _ = _decode_points(
-                    model.repeating_points, block, sf_overrides=fixed_raw
+                    model.repeating_points,
+                    block,
+                    sf_overrides=fixed_raw,
+                    word_order=self.word_order,
+                    swap_strings=self.swap_string_words,
                 )
                 modules.append(module_result)
             data["_modules"] = modules

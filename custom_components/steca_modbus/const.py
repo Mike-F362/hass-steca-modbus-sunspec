@@ -75,6 +75,11 @@ CONF_KNOWN_IDS = "known_process_data_ids"
 # live in entity_scope.py (single decision table); these are only the names.
 CONF_ENTITY_SCOPE = "entity_scope"
 
+# How the inverter orders the two registers of a 32-bit value. "auto" reads
+# it off the device; see modbus_reader.WORD_ORDERS.
+CONF_WORD_ORDER = "word_order"
+DEFAULT_WORD_ORDER = "auto"
+
 SCOPE_MINIMAL = "minimal"
 SCOPE_DEFAULT = "default"
 SCOPE_ALL = "all"

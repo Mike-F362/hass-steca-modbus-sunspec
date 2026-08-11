@@ -27,12 +27,23 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 import voluptuous as vol
 
-from . import const
+from . import const, modbus_reader
 from .kostal_api import KostalApiReader
 from .modbus_reader import SunSpecReader
 from .modbus_writer import ModbusWriter
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _word_order_selector() -> selector.SelectSelector:
+    """Dropdown for the 32-bit word order."""
+    return selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=list(modbus_reader.WORD_ORDERS),
+            translation_key="word_order",
+            mode=selector.SelectSelectorMode.DROPDOWN,
+        )
+    )
 
 
 def _scope_selector() -> selector.SelectSelector:
@@ -290,6 +301,16 @@ class StecaOptionsFlow(config_entries.OptionsFlow):
                 ),
             ): _scope_selector(),
         }
+
+        if has_modbus:
+            schema[
+                vol.Required(
+                    const.CONF_WORD_ORDER,
+                    default=current.get(
+                        const.CONF_WORD_ORDER, const.DEFAULT_WORD_ORDER
+                    ),
+                )
+            ] = _word_order_selector()
 
         # Regulation parameters are pointless without a Modbus write path.
         if has_modbus:

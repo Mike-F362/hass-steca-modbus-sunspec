@@ -178,16 +178,39 @@ Der Diagnose-Sensor **Available process data IDs** listet alle vom Gerät
 gemeldeten Prozessdaten modul-qualifiziert auf – in genau der Schreibweise,
 die die Option *AC power id* erwartet.
 
-### Byte-Reihenfolge
+### Wortreihenfolge
 
-SunSpec verlangt **Big-Endian (ABCD)**. KOSTAL- und Steca-Wechselrichter sind
-ab Werk auf **Little-Endian (CDAB) „Standard Modbus"** eingestellt — damit
-decodiert jeder 32-Bit- und Float-Wert Unsinn. Umschalten unter
-*Einstellungen → Modbus/Sunspec (TCP)*.
+Die Modbus-Spezifikation legt die Byte-Reihenfolge *innerhalb* eines 16-Bit-
+Registers fest, sagt aber nichts darüber, wie ein 32-Bit-Wert auf zwei Register
+verteilt wird. Deshalb unterscheiden sich die Hersteller:
 
-Die Integration erkennt das, statt falsche Zahlen zu liefern: kommt die
-Kennung am Basisregister byte-vertauscht zurück, scheitert die Einrichtung mit
-einer Meldung, die die Einstellung benennt.
+| | Register 0 | Register 1 | |
+|---|---|---|---|
+| `ABCD` | AB | CD | Big-Endian, von SunSpec vorgeschrieben |
+| `CDAB` | CD | AB | die beiden Register vertauscht |
+
+KOSTAL- und Steca-Wechselrichter sind ab Werk auf CDAB eingestellt
+(*„little-endian (CDAB) Standard Modbus"*, unter *Einstellungen →
+Modbus/Sunspec (TCP)*). **Die Integration beherrscht beides** — du musst am
+Gerät nichts umstellen.
+
+Die Erkennung läuft automatisch in dieser Reihenfolge:
+
+1. Kommt schon die SunSpec-Kennung mit vertauschten Registern an, ist die Sache
+   klar — dann werden auch Textfelder zurückgetauscht.
+2. Sonst meldet bei KOSTAL- und Steca-Geräten Register 5 die Einstellung. Es
+   ist ein 16-Bit-Wert, seine eigene Lesung kann also nicht von der
+   Einstellung verfälscht werden, die es beschreibt.
+3. Sonst ABCD, wie SunSpec es vorschreibt.
+
+Ergebnis und Quelle stehen in den Attributen des Sensors *Available process
+data IDs*. Die Option *32-Bit-Wortreihenfolge* überschreibt das — für den Fall,
+dass die Erkennung danebenliegt. Das Symptom wären unsinnige Leistungs- oder
+Energiewerte bei gleichzeitig plausiblen 16-Bit-Werten.
+
+Eine Variante wird *nicht* korrigiert: `BADC`, vertauschte Bytes innerhalb
+jedes Registers. Kein bekanntes Gerät braucht das, und es zu korrigieren wäre
+geraten; die Einrichtung scheitert dann mit einer entsprechenden Meldung.
 
 ## Andere Geräte
 

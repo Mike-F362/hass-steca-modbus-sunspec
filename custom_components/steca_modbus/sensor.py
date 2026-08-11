@@ -630,6 +630,8 @@ class AvailableIdsSensor(_StecaSensorBase):
             "api_sensors_created": len(sensor_defs),
             "sunspec_models_found": sunspec_modelle,
             "sunspec_chain": sunspec_kette,
+            "sunspec_word_order": getattr(reader, "word_order", None),
+            "sunspec_word_order_source": getattr(reader, "word_order_source", None),
             "entity_scope": getattr(self._runtime, "scope", None),
             "available_ids": ids,
             "ids_by_module": by_module,

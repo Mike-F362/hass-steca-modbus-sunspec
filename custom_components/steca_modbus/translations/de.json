@@ -57,9 +57,13 @@
           "control_interval": "Regelzyklus (Sekunden)",
           "scan_interval": "Abfrageintervall Modbus/SunSpec (Sekunden)",
           "api_scan_interval": "Abfrageintervall Web-API (Sekunden)",
-          "ac_power_id": "AC-Leistungs-ID (leer = automatisch, Schreibweise 'modul/id')"
+          "ac_power_id": "AC-Leistungs-ID (leer = automatisch, Schreibweise 'modul/id')",
+          "word_order": "32-Bit-Wortreihenfolge"
         },
-        "description": "Eine Änderung des Umfangs wirkt nach dem automatischen Neuladen - die Integration muss dafür nicht neu eingerichtet werden. Modbus/SunSpec liest schnell (Standard 10 s), die Web-API deutlich langsamer (Standard 30 s) - sie ist teurer und liefert überwiegend Statistikwerte. Die AC-Ausgangsleistung liegt beim Steca/Kostal im Modul 'devices:local:ac' (üblicherweise 'devices:local:ac/P' oder 'devices:local:ac/InvOut_P') und wird normalerweise automatisch erkannt. Nur falls das fehlschlägt, hier manuell die passende ID auswählen. Die Auswahlliste enthält alle vom Gerät gemeldeten Prozessdaten; der Diagnose-Sensor 'Verfügbare Prozessdaten-IDs' zeigt dieselbe Liste inklusive Modul-Zuordnung."
+        "description": "Eine Änderung des Umfangs wirkt nach dem automatischen Neuladen - die Integration muss dafür nicht neu eingerichtet werden. Modbus/SunSpec liest schnell (Standard 10 s), die Web-API deutlich langsamer (Standard 30 s) - sie ist teurer und liefert überwiegend Statistikwerte. Die AC-Ausgangsleistung liegt beim Steca/Kostal im Modul 'devices:local:ac' (üblicherweise 'devices:local:ac/P' oder 'devices:local:ac/InvOut_P') und wird normalerweise automatisch erkannt. Nur falls das fehlschlägt, hier manuell die passende ID auswählen. Die Auswahlliste enthält alle vom Gerät gemeldeten Prozessdaten; der Diagnose-Sensor 'Verfügbare Prozessdaten-IDs' zeigt dieselbe Liste inklusive Modul-Zuordnung.",
+        "data_description": {
+          "word_order": "Wie der Wechselrichter einen 32-Bit-Wert auf zwei Register verteilt. Automatisch passt fast immer: die Kennung und bei KOSTAL- und Steca-Geräten Register 5 geben die Antwort. Nur von Hand setzen, wenn Leistungs- oder Energiewerte unsinnig aussehen."
+        }
       }
     }
   },
@@ -70,6 +74,13 @@
         "default": "Standard — kuratierter Satz: Kernwerte aktiv, alles Weitere angelegt, aber deaktiviert und per Klick einschaltbar.",
         "all": "Alle — jede Entity, die das Gerät wirklich liefert, ist aktiv. Ausgenommen bleiben nur Werte, die die offizielle Kostal-Integration bewusst deaktiviert, sowie Register für nicht verbaute Hardware (Batteriemodell 802). Empfohlene Einstellung.",
         "verbose": "Verbose — wirklich alle Register, auch Rausch- und Debugwerte (Skalierungsfaktoren, Padding, Heartbeats, Zeitstempel, Batteriemodell 802). Nicht für den Dauerbetrieb empfohlen (Datenbanklast, viele nichtssagende Entities). Nur für Diagnose und Reverse Engineering."
+      }
+    },
+    "word_order": {
+      "options": {
+        "auto": "Automatisch - vom Gerät gelesen",
+        "abcd": "ABCD (Big-Endian) - was SunSpec vorschreibt",
+        "cdab": "CDAB (Little-Endian) - die beiden Register vertauscht"
       }
     }
   },

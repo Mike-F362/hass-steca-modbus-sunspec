@@ -24,11 +24,16 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from custom_components.steca_modbus.modbus_reader import (
+    KOSTAL_REG_BYTE_ORDER,
     SUNS_MARKER,
-    SUNS_MARKER_SWAPPED,
+    SUNS_MARKER_BYTE_SWAPPED,
+    SUNS_MARKER_WORD_SWAPPED,
+    WORD_ORDER_BIG,
+    WORD_ORDER_LITTLE,
     ByteOrderError,
     ModelLocation,
     SunSpecReader,
+    _combine32,
 )
 from custom_components.steca_modbus.modbus_writer import (
     REG_WMAXLIMPCT,
@@ -97,22 +102,14 @@ async def test_marker_one_register_further_up():
     assert 103 in reader.models
 
 
-async def test_byte_swapped_marker_names_the_setting():
-    """REGRESSION: KOSTAL ships in little-endian (CDAB); SunSpec needs ABCD.
-
-    In CDAB every 32-bit and float value would decode to nonsense. Detecting
-    it here turns silently wrong readings into one actionable message.
-    """
-    registers = build_registers(STECA_CHAIN, marker=SUNS_MARKER_SWAPPED)
+async def test_bytes_swapped_inside_registers_is_refused():
+    """BADC is recognised but not corrected - that would be guesswork."""
+    registers = build_registers(STECA_CHAIN, marker=SUNS_MARKER_BYTE_SWAPPED)
     reader = make_reader(registers)
 
     with pytest.raises(ByteOrderError) as excinfo:
         await reader.async_discover()
-
-    message = str(excinfo.value)
-    assert "CDAB" in message
-    assert "ABCD" in message
-    assert "Modbus/Sunspec" in message
+    assert "BADC" in str(excinfo.value)
 
 
 async def test_unreadable_base_asks_about_modbus():
@@ -252,3 +249,98 @@ def test_the_fallback_constants_match_the_verified_device():
     """Pins the addresses probe_write.py established on the Steca 7013."""
     assert REG_WMAXLIMPCT == 40217
     assert REG_WMAXLIMPCT_ENA == 40221
+
+
+# -- Word order ---------------------------------------------------------------
+#
+# CDAB means the two *registers* of a 32-bit value are exchanged; the bytes
+# inside each register stay big-endian, because Modbus fixes that on the wire.
+# An earlier version of this integration assumed CDAB meant byte-swapping
+# inside the register, which is BADC and a different thing entirely.
+
+
+def test_combine32_big_endian():
+    assert _combine32(0x1234, 0x5678, WORD_ORDER_BIG) == 0x12345678
+
+
+def test_combine32_little_endian_swaps_the_registers():
+    assert _combine32(0x5678, 0x1234, WORD_ORDER_LITTLE) == 0x12345678
+
+
+def test_combine32_defaults_to_what_sunspec_mandates():
+    assert _combine32(0x1234, 0x5678) == 0x12345678
+
+
+@pytest.mark.parametrize("word_order", [WORD_ORDER_BIG, WORD_ORDER_LITTLE])
+def test_a_32_bit_value_survives_both_orders(word_order):
+    """The same number, laid out the way each kind of device would send it."""
+    value = 28_550_800  # a plausible lifetime yield in Wh
+    high, low = (value >> 16) & 0xFFFF, value & 0xFFFF
+    registers = (high, low) if word_order == WORD_ORDER_BIG else (low, high)
+    assert _combine32(*registers, word_order) == value
+
+
+async def test_word_swapped_identifier_selects_cdab():
+    """A swapped identifier is proof, not a reason to give up."""
+    registers = build_registers(STECA_CHAIN, marker=SUNS_MARKER_WORD_SWAPPED)
+    reader = make_reader(registers)
+
+    await reader.async_discover()
+
+    assert reader.word_order == WORD_ORDER_LITTLE
+    assert reader.swap_string_words is True
+    # The chain is 16-bit throughout, so it still walks.
+    assert 103 in reader.models
+
+
+async def test_kostal_register_5_settles_it_when_the_identifier_looks_normal():
+    """Register 5 is 16-bit, so the setting cannot garble its own reading."""
+    registers = build_registers(STECA_CHAIN)
+    registers[KOSTAL_REG_BYTE_ORDER] = 0  # 0 = little-endian
+    reader = make_reader(registers)
+
+    await reader.async_discover()
+
+    assert reader.word_order == WORD_ORDER_LITTLE
+    assert "5" in reader.word_order_source
+    # No evidence that text fields are affected, so they are left alone.
+    assert reader.swap_string_words is False
+
+
+async def test_kostal_register_5_reporting_big_endian():
+    registers = build_registers(STECA_CHAIN)
+    registers[KOSTAL_REG_BYTE_ORDER] = 1
+    reader = make_reader(registers)
+    await reader.async_discover()
+    assert reader.word_order == WORD_ORDER_BIG
+
+
+async def test_without_that_register_the_default_holds():
+    """Other vendors have no register 5; SunSpec mandates ABCD."""
+    reader = make_reader(build_registers(STECA_CHAIN))
+    await reader.async_discover()
+    assert reader.word_order == WORD_ORDER_BIG
+    assert reader.word_order_source.startswith("default")
+
+
+async def test_a_configured_order_beats_detection():
+    """The manual override exists for when detection gets it wrong."""
+    registers = build_registers(STECA_CHAIN)
+    registers[KOSTAL_REG_BYTE_ORDER] = 0
+    hub = MagicMock()
+
+    async def read(address, count):
+        if any(address + i not in registers for i in range(count)):
+            return None
+        result = MagicMock()
+        result.registers = [registers[address + i] for i in range(count)]
+        return result
+
+    hub.read_holding_registers = AsyncMock(side_effect=read)
+    reader = SunSpecReader(
+        "192.0.2.10", 1502, 71, hub=hub, word_order=WORD_ORDER_BIG
+    )
+    await reader.async_discover()
+
+    assert reader.word_order == WORD_ORDER_BIG
+    assert reader.word_order_source == "configured"

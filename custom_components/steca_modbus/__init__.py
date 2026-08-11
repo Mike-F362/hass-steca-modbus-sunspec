@@ -130,7 +130,11 @@ async def _async_setup_modbus(
     control = LimitControl(writer)
 
     reader = SunSpecReader(
-        host=data[CONF_HOST], port=data[CONF_PORT], unit_id=unit_id, hub=hub
+        host=data[CONF_HOST],
+        port=data[CONF_PORT],
+        unit_id=unit_id,
+        hub=hub,
+        word_order=data.get(const.CONF_WORD_ORDER, const.DEFAULT_WORD_ORDER),
     )
     coordinator: SunSpecCoordinator | None = None
     try:
@@ -141,9 +145,11 @@ async def _async_setup_modbus(
         writer.apply_sunspec_layout(reader.chain)
         if found:
             _LOGGER.info(
-                "SunSpec models found: %s (chain: %s)",
+                "SunSpec models found: %s (chain: %s, word order: %s from %s)",
                 sorted(found),
                 sorted(reader.chain),
+                reader.word_order,
+                reader.word_order_source,
             )
             coordinator = SunSpecCoordinator(
                 hass, reader=reader, scan_interval=scan_interval

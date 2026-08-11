@@ -14,6 +14,31 @@ means anything that changes entity IDs, unique IDs, units, state classes or
 attribute keys - that is what silently breaks a user's dashboards, automations
 and recorded history.
 
+## [1.2.0] - 2026-08-09
+
+### Added
+- **Both word orders are decoded.** A 32-bit value can arrive as `ABCD` or
+  with its two registers exchanged (`CDAB`); KOSTAL and Steca inverters ship
+  set to the latter. The order is detected - from the SunSpec identifier, or
+  from KOSTAL register 5, which is 16-bit and therefore cannot be garbled by
+  the setting it reports - and applied while decoding. Nothing has to be
+  changed on the device.
+- A **32-bit word order** option (`auto`/`abcd`/`cdab`) for the case where
+  detection gets it wrong. The symptom would be absurd power or energy values
+  while 16-bit readings look fine.
+- The detected order and where it came from are attributes of the *Available
+  process data IDs* sensor.
+
+### Fixed
+- **1.1.0 misread what CDAB means.** It was implemented as bytes exchanged
+  *inside* each register and rejected as an error. That layout is `BADC`;
+  `CDAB` exchanges the two registers, with each register still big-endian on
+  the wire, because Modbus fixes that part. So 1.1.0 would not have detected a
+  KOSTAL inverter in its factory setting at all, and would have refused setup
+  on a device that does not exist. `BADC` is still refused, but now under its
+  own name and with the reason stated: no device is known to need it and
+  correcting it would be guesswork.
+
 ## [1.1.0] - 2026-08-09
 
 ### Added

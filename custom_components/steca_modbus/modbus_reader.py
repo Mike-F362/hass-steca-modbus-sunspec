@@ -43,6 +43,27 @@ _MAX_READ_COUNT = 123  # safe FC3 block size
 RAW_KEY = "_raw"
 
 
+class ByteOrderError(ConnectionError):
+    """The device answers, but not in the byte order SunSpec requires.
+
+    KOSTAL inverters ship with "little-endian (CDAB) Standard Modbus" and have
+    to be switched to "big-endian (ABCD) Sunspec" under
+    Settings > Modbus/Sunspec (TCP). In CDAB mode the identifier at the base
+    register comes back byte-swapped and every 32-bit value would decode to
+    nonsense, so this is caught here rather than surfacing as wrong readings.
+    """
+
+
+# "SunS" as two big-endian registers. Byte-swapped it reads 0x7553 0x536E,
+# which is how a device in CDAB mode answers.
+SUNS_MARKER = (0x5375, 0x6E53)
+SUNS_MARKER_SWAPPED = (0x7553, 0x536E)
+
+
+def _swap_bytes(word: int) -> int:
+    return ((word & 0xFF) << 8) | ((word >> 8) & 0xFF)
+
+
 @dataclass
 class ModelLocation:
     """Where one SunSpec model sits in the register map."""
@@ -174,7 +195,12 @@ class SunSpecReader:
         # ADDRESS while reads on the first session kept working - see
         # modbus_hub.py for the full story.
         self._hub = hub or ModbusHub(host, port, unit_id)
+        # Models this integration can decode.
         self.models: dict[int, ModelLocation] = {}
+        # Every model the device advertises, decodable or not. Model 123 is
+        # in here but not in `models`: it is write-only, handled by
+        # modbus_writer, which needs its address from this dict.
+        self.chain: dict[int, ModelLocation] = {}
 
     @property
     def hub(self) -> ModbusHub:
@@ -195,22 +221,59 @@ class SunSpecReader:
             await asyncio.sleep(0.01)
         return values
 
+    async def _find_marker(self) -> int:
+        """Locate the "SunS" identifier and return the register after it.
+
+        Two devices, two base addresses: the identifier sits at 40000 on some
+        and at 40001 on others, so both are tried. A readable but wrong
+        identifier is not treated as "absent" - if it matches byte-swapped,
+        the device is talking CDAB and says so.
+        """
+        last_read: tuple[int, ...] | None = None
+        for base in (self._base_register, self._base_register + 1):
+            header = await self._read_block(base, 2)
+            if header is None:
+                continue
+            words = tuple(header[:2])
+            if words == SUNS_MARKER:
+                return base + 2
+            last_read = words
+            if words == SUNS_MARKER_SWAPPED:
+                raise ByteOrderError(
+                    "The device answers at register "
+                    f"{base} with the SunSpec identifier byte-swapped "
+                    f"({words[0]:#06x} {words[1]:#06x} instead of "
+                    f"{SUNS_MARKER[0]:#06x} {SUNS_MARKER[1]:#06x}). "
+                    "It is set to little-endian (CDAB). SunSpec requires "
+                    "big-endian (ABCD); on KOSTAL and Steca inverters this is "
+                    "Settings > Modbus/Sunspec (TCP) > byte order."
+                )
+
+        if last_read is None:
+            raise ConnectionError(
+                "SunSpec base identifier not readable at register "
+                f"{self._base_register} or {self._base_register + 1}. "
+                "Is Modbus TCP enabled on the device?"
+            )
+        raise ConnectionError(
+            f"No SunSpec identifier at register {self._base_register}: read "
+            f"{last_read[0]:#06x} {last_read[1]:#06x}, expected "
+            f"{SUNS_MARKER[0]:#06x} {SUNS_MARKER[1]:#06x}. The device speaks "
+            "Modbus, but not SunSpec at this address."
+        )
+
     async def async_discover(self) -> dict[int, ModelLocation]:
         """Walk the SunSpec model chain.
 
-        Remembers address and length of every supported model; model 123 is
-        skipped, it is handled write-only by modbus_writer.
+        `self.chain` ends up holding every model the device advertises,
+        `self.models` only those this integration can decode. The full chain
+        is what lets the writer locate the control block instead of assuming
+        a fixed address - see modbus_writer.
         """
         # No lock here: the hub serialises every request already.
-        current = self._base_register
-        header = await self._read_block(current, 2)
-        if header is None:
-            current = self._base_register + 1
-            header = await self._read_block(current, 2)
-        if header is None:
-            raise ConnectionError("SunSpec base identifier not readable")
+        current = await self._find_marker()
 
-        current += 2
+        chain: dict[int, ModelLocation] = {}
         models: dict[int, ModelLocation] = {}
         while True:
             hdr = await self._read_block(current, 2)
@@ -219,17 +282,22 @@ class SunSpecReader:
             model_id, model_length = hdr[0], hdr[1]
             if model_id in (0, 0xFFFF) or model_length == 0:
                 break
+            location = ModelLocation(model_id, current + 2, model_length)
+            chain[model_id] = location
+            _LOGGER.debug(
+                "SunSpec model %s at register %s (data %s, length %s)%s",
+                model_id,
+                current,
+                location.start_register,
+                model_length,
+                "" if model_id in SUNSPEC_MODELS else " - not decoded",
+            )
             if model_id in SUNSPEC_MODELS and model_id not in SKIP_MODELS:
-                models[model_id] = ModelLocation(model_id, current + 2, model_length)
-                _LOGGER.debug(
-                    "SunSpec model %s found at register %s (length %s)",
-                    model_id,
-                    current,
-                    model_length,
-                )
+                models[model_id] = location
             current += model_length + 2
             await asyncio.sleep(0.05)
 
+        self.chain = chain
         self.models = models
         return models
 

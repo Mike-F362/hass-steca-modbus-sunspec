@@ -121,6 +121,13 @@ FC16 write(40217, [100])                -> exception 2
    enable register is read first, because writing the percentage on an
    already-disabled device is refused.
 
+The two addresses are **not hard-coded**. The reader walks the SunSpec model
+chain, finds where model 123 sits and derives `WMaxLimPct` and `WMaxLim_Ena`
+from its data block. The constants above are only a fallback for the case
+where discovery could not locate the model. Which addresses are in use, and
+whether they came from the device or from the fallback, is visible in the
+attributes of the *Regulation status* sensor.
+
 Reader and writer share **one** Modbus connection behind a single lock, the
 same shape Home Assistant's own `modbus` hub uses.
 
@@ -163,6 +170,33 @@ python test_scripts/probe_write.py --host 192.0.2.10 --write
 The diagnostic sensor **Available process data IDs** lists every process
 datum the device reports, module-qualified, in exactly the notation the
 *AC power id* option expects.
+
+### Byte order
+
+SunSpec requires **big-endian (ABCD)**. KOSTAL and Steca inverters ship set to
+**little-endian (CDAB) "Standard Modbus"**, where every 32-bit and float value
+decodes to nonsense. Switch it under *Settings > Modbus/Sunspec (TCP)*.
+
+The integration detects this rather than serving wrong numbers: if the
+identifier at the base register comes back byte-swapped, setup fails with a
+message naming the setting.
+
+## Other devices
+
+Developed and verified on a Steca 7013 (`coolcept-flex`), which is built on
+the KOSTAL Plenticore platform. Everything is derived from the device's own
+model chain, so any inverter implementing SunSpec model 123 should work.
+
+For the KOSTAL platform specifically there is documentary evidence rather
+than a hardware test: the start addresses in *PIKO IQ/PLENTICORE - KOSTAL
+Interface description MODBUS (TCP) & SunSpec*, rev. 2.9, put model 123 at the
+same place, which yields exactly the two addresses verified on the Steca.
+`tests/test_sunspec_discovery.py` encodes that chain and asserts the outcome.
+A PLENTICORE additionally advertises model 203, which this integration walks
+past without decoding. **None of this has been confirmed on real KOSTAL
+hardware.** If you have one, a
+[compatibility report](../../issues/new?template=compatibility_report.yml) is
+welcome - the scan it asks for only reads.
 
 ## Known limitations
 

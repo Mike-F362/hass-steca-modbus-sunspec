@@ -576,9 +576,13 @@ class RegulationStatusSensor(_StecaSensorBase):
         attrs["consecutive_write_failures"] = getattr(controller, "write_failures", 0)
         attrs["write_possible"] = not getattr(controller, "write_blocked", False)
         if writer is not None:
-            attrs["write_strategy"] = (
-                getattr(writer, "strategy", None) or "not determined yet"
-            )
+            # Which registers are actually being written, and whether they
+            # came from the device's own model chain or from the built-in
+            # defaults. On an unfamiliar device that is the first thing worth
+            # knowing when curtailment does not engage.
+            attrs["limit_register"] = writer.limit_register
+            attrs["enable_register"] = writer.enable_register
+            attrs["registers_from_device"] = writer.addresses_discovered
         return attrs
 
 
@@ -609,18 +613,24 @@ class AvailableIdsSensor(_StecaSensorBase):
         ids = list(getattr(self._api, "available_ids", []) or [])
         by_module = dict(getattr(self._api, "available_by_module", {}) or {})
         sensor_defs = list(getattr(self._api, "sensor_defs", []) or [])
-        sunspec_modelle = sorted(
-            self._sunspec_coordinator.reader.models
+        reader = (
+            self._sunspec_coordinator.reader
             if self._sunspec_coordinator is not None
-            else []
+            else None
         )
+        sunspec_modelle = sorted(reader.models if reader is not None else [])
+        # The full chain, including models this integration cannot decode.
+        # A device reporting an unexpected model shows up here rather than
+        # silently missing from the list above.
+        sunspec_kette = sorted(getattr(reader, "chain", {}) or [])
         return {
             "source": "Web API (pykoplenti), all modules",
             "count": len(ids),
             "modules": {m: len(i) for m, i in sorted(by_module.items())},
             "api_sensors_created": len(sensor_defs),
             "sunspec_models_found": sunspec_modelle,
-            "entity_umfang": getattr(self._runtime, "scope", None),
+            "sunspec_chain": sunspec_kette,
+            "entity_scope": getattr(self._runtime, "scope", None),
             "available_ids": ids,
             "ids_by_module": by_module,
             "hint": (

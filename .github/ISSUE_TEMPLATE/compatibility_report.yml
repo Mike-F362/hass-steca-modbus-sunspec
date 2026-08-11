@@ -1,0 +1,82 @@
+name: Compatibility report
+description: Report whether the integration works on your inverter
+title: "[Compatibility] <manufacturer> <model>"
+labels: ["compatibility"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This integration was developed and verified on a single device, a
+        Steca 7013 (`coolcept-flex`). The register addresses it uses are read
+        off your inverter's own SunSpec model chain, so it should work on any
+        device that implements SunSpec model 123 - but "should" is not
+        "does". Reports turn that into evidence, whether they are positive or
+        negative.
+
+        A negative report is just as useful as a positive one. Please file it.
+
+  - type: input
+    id: device
+    attributes:
+      label: Inverter
+      description: Manufacturer, model and firmware version
+      placeholder: KOSTAL PLENTICORE plus 10, SW 02.15.xxxxx
+    validations:
+      required: true
+
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: What happened
+      options:
+        - Works, including curtailment
+        - Reads fine, curtailment does not work
+        - Does not read at all
+        - Something else
+    validations:
+      required: true
+
+  - type: textarea
+    id: scan
+    attributes:
+      label: Register scan
+      description: |
+        Run the scan from a machine that can reach the inverter. It only
+        reads - it writes nothing and does not curtail your plant.
+
+        ```bash
+        pip install pymodbus
+        python test_scripts/probe_write.py --host <ip>
+        ```
+
+        Paste the whole output, including the model chain.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostic sensor
+      description: |
+        If the integration loaded: the attributes of the **Available process
+        data IDs** sensor, and of **Regulation status** if curtailment is
+        involved. The latter reports which registers are being written and
+        whether they came from your device or from the built-in defaults.
+      render: yaml
+
+  - type: textarea
+    id: byte_order
+    attributes:
+      label: Byte order setting
+      description: |
+        On KOSTAL and Steca inverters this lives under
+        Settings > Modbus/Sunspec (TCP). SunSpec requires **big-endian
+        (ABCD)**; devices ship in little-endian (CDAB), where nothing decodes
+        correctly. Which one is yours set to?
+      placeholder: big-endian (ABCD) Sunspec
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else

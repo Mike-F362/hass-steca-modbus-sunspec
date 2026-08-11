@@ -31,7 +31,7 @@ from .feedin_controller import ControllerConfig, FeedInController
 from .kostal_api import KostalApiReader
 from .limit_control import LimitControl
 from .modbus_hub import ModbusHub
-from .modbus_reader import SunSpecReader
+from .modbus_reader import ByteOrderError, SunSpecReader
 from .modbus_writer import ModbusWriter
 
 _LOGGER = logging.getLogger(__name__)
@@ -135,8 +135,16 @@ async def _async_setup_modbus(
     coordinator: SunSpecCoordinator | None = None
     try:
         found = await reader.async_discover()
+        # Before anything else: the chain says where the control block is.
+        # Model 123 is not among `found` - it is write-only - but it is in
+        # the chain, and that is the address the writer needs.
+        writer.apply_sunspec_layout(reader.chain)
         if found:
-            _LOGGER.info("SunSpec models found: %s", sorted(found))
+            _LOGGER.info(
+                "SunSpec models found: %s (chain: %s)",
+                sorted(found),
+                sorted(reader.chain),
+            )
             coordinator = SunSpecCoordinator(
                 hass, reader=reader, scan_interval=scan_interval
             )
@@ -146,10 +154,17 @@ async def _async_setup_modbus(
                 "No supported SunSpec model found - register sensors are "
                 "unavailable, feed-in control still works."
             )
+    except ByteOrderError as err:
+        # Not a warning among many: in CDAB mode nothing this integration
+        # reads would be correct, and the fix is one setting on the device.
+        _LOGGER.error("%s", err)
     except Exception as err:
         _LOGGER.warning(
-            "SunSpec register scan failed - register sensors are unavailable, "
-            "feed-in control still works: %s",
+            "SunSpec register scan failed - register sensors are unavailable. "
+            "Feed-in control falls back to the built-in register addresses "
+            "(%s/%s): %s",
+            writer.limit_register,
+            writer.enable_register,
             err,
         )
     if coordinator is None:

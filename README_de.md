@@ -125,6 +125,14 @@ FC16 write(40217, [100])                -> Exception 2
    das Flag gelöscht. Das Enable-Register wird vorher gelesen, weil der
    Prozentwert auf einem bereits deaktivierten Gerät abgelehnt wird.
 
+Die beiden Adressen sind **nicht fest verdrahtet**. Der Reader läuft die
+SunSpec-Modellkette ab, findet die Position von Modell 123 und leitet
+`WMaxLimPct` und `WMaxLim_Ena` aus dessen Datenblock ab. Die oben genannten
+Konstanten sind nur ein Rückfall für den Fall, dass die Erkennung das Modell
+nicht findet. Welche Adressen tatsächlich benutzt werden und ob sie vom Gerät
+oder aus dem Rückfall stammen, steht in den Attributen des Sensors
+*Regelungsstatus*.
+
 Leser und Schreiber teilen sich **eine** Modbus-Verbindung hinter einem
 gemeinsamen Lock – genau die Bauform, die auch der `modbus`-Hub von Home
 Assistant verwendet.
@@ -169,6 +177,35 @@ python test_scripts/probe_write.py --host 192.0.2.10 --write
 Der Diagnose-Sensor **Available process data IDs** listet alle vom Gerät
 gemeldeten Prozessdaten modul-qualifiziert auf – in genau der Schreibweise,
 die die Option *AC power id* erwartet.
+
+### Byte-Reihenfolge
+
+SunSpec verlangt **Big-Endian (ABCD)**. KOSTAL- und Steca-Wechselrichter sind
+ab Werk auf **Little-Endian (CDAB) „Standard Modbus"** eingestellt — damit
+decodiert jeder 32-Bit- und Float-Wert Unsinn. Umschalten unter
+*Einstellungen → Modbus/Sunspec (TCP)*.
+
+Die Integration erkennt das, statt falsche Zahlen zu liefern: kommt die
+Kennung am Basisregister byte-vertauscht zurück, scheitert die Einrichtung mit
+einer Meldung, die die Einstellung benennt.
+
+## Andere Geräte
+
+Entwickelt und verifiziert an einem Steca 7013 (`coolcept-flex`), der auf der
+KOSTAL-Plenticore-Plattform aufbaut. Alles wird aus der Modellkette des Geräts
+abgeleitet, deshalb sollte jeder Wechselrichter mit SunSpec-Modell 123
+funktionieren.
+
+Für die KOSTAL-Plattform gibt es einen Beleg aus der Dokumentation statt eines
+Hardware-Tests: die Startadressen in *PIKO IQ/PLENTICORE – KOSTAL Interface
+description MODBUS (TCP) & SunSpec*, Rev. 2.9, legen Modell 123 an dieselbe
+Stelle, woraus sich exakt die beiden am Steca verifizierten Adressen ergeben.
+`tests/test_sunspec_discovery.py` bildet diese Kette ab und prüft das Ergebnis.
+Ein Plenticore meldet zusätzlich Modell 203, über das die Integration
+hinwegläuft, ohne es zu decodieren. **An echter KOSTAL-Hardware ist nichts
+davon bestätigt.** Wer eines hat: ein
+[Kompatibilitätsbericht](../../issues/new?template=compatibility_report.yml)
+ist willkommen — der dafür nötige Scan liest nur.
 
 ## Bekannte Einschränkungen
 

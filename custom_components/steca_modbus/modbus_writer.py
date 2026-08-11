@@ -40,14 +40,28 @@ Register layout (SunSpec model 123, offsets within its data block):
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 from pymodbus.exceptions import ModbusException
 
 from .modbus_hub import ModbusHub
 
-# Addresses for the layout observed on this device (model 123 data at 40214).
-REG_WMAXLIMPCT = 40217  # uint16, percent 0-100 (SF=0), WRITE-ONLY
-REG_WMAXLIMPCT_ENA = 40221  # uint16, 1 = limitation active, 0 = inactive
+if TYPE_CHECKING:
+    from .modbus_reader import ModelLocation
+
+# Word offsets inside the model 123 data block, straight from the SunSpec
+# "Immediate Controls" definition. These are what the addresses are derived
+# from once the reader has walked the chain.
+M123_OFFSET_WMAXLIMPCT = 3
+M123_OFFSET_WMAXLIM_ENA = 7
+
+# Fallback addresses: the layout observed on the Steca 7013, where model 123
+# has its data block at 40214. The KOSTAL interface description (rev 2.9)
+# lists the same start address for PIKO IQ / PLENTICORE, so these hold for
+# the whole platform - but they are only used when discovery could not locate
+# model 123, for instance because Modbus answered too late during setup.
+REG_WMAXLIMPCT = 40214 + M123_OFFSET_WMAXLIMPCT  # 40217, WRITE-ONLY
+REG_WMAXLIMPCT_ENA = 40214 + M123_OFFSET_WMAXLIM_ENA  # 40221, read/write
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -102,6 +116,9 @@ class ModbusWriter:
         self._hub = hub or ModbusHub(host, port, unit_id)
         self._unsupported = False
         self._consecutive_failures = 0
+        # True once the addresses come from the device's own model chain
+        # rather than from the fallback constants.
+        self.addresses_discovered = False
         # Outcome of each step of the last write, for diagnostics.
         self.last_attempts: list[str] = []
 
@@ -111,6 +128,67 @@ class ModbusWriter:
     def hub(self) -> ModbusHub:
         """The shared connection, so the reader can reuse it."""
         return self._hub
+
+    @property
+    def limit_register(self) -> int:
+        """Address of WMaxLimPct currently in use."""
+        return self._reg_limit
+
+    @property
+    def enable_register(self) -> int:
+        """Address of WMaxLim_Ena currently in use."""
+        return self._reg_enable
+
+    # -- layout -----------------------------------------------------------
+
+    def apply_sunspec_layout(self, chain: dict[int, ModelLocation]) -> bool:
+        """Derive the control registers from the discovered model chain.
+
+        SunSpec places model 123 wherever the chain happens to put it, and
+        the chain differs between devices - a PLENTICORE advertises model 203
+        that the Steca does not have. Reading the addresses off the device is
+        therefore the only approach that generalises; the constants are a
+        fallback, not a specification.
+
+        Returns True when the addresses were taken from the device.
+        """
+        location = chain.get(123)
+        if location is None:
+            _LOGGER.debug(
+                "No model 123 in the chain, keeping the fallback addresses %s/%s",
+                self._reg_limit,
+                self._reg_enable,
+            )
+            return False
+
+        minimum = M123_OFFSET_WMAXLIM_ENA + 1
+        if location.length < minimum:
+            _LOGGER.warning(
+                "Model 123 at register %s is only %s registers long, %s are "
+                "needed for WMaxLim_Ena. Keeping the fallback addresses.",
+                location.start_register,
+                location.length,
+                minimum,
+            )
+            return False
+
+        limit = location.start_register + M123_OFFSET_WMAXLIMPCT
+        enable = location.start_register + M123_OFFSET_WMAXLIM_ENA
+        if (limit, enable) != (self._reg_limit, self._reg_enable):
+            _LOGGER.info(
+                "Control registers taken from the device: WMaxLimPct=%s, "
+                "WMaxLim_Ena=%s (model 123 data at %s); the built-in defaults "
+                "were %s/%s",
+                limit,
+                enable,
+                location.start_register,
+                self._reg_limit,
+                self._reg_enable,
+            )
+        self._reg_limit = limit
+        self._reg_enable = enable
+        self.addresses_discovered = True
+        return True
 
     @property
     def write_supported(self) -> bool:

@@ -14,6 +14,42 @@ means anything that changes entity IDs, unique IDs, units, state classes or
 attribute keys - that is what silently breaks a user's dashboards, automations
 and recorded history.
 
+## [1.1.0] - 2026-08-09
+
+### Added
+- The byte order is checked. SunSpec requires big-endian (ABCD); KOSTAL and
+  Steca inverters ship set to little-endian (CDAB), where every 32-bit and
+  float value decodes to nonsense. A byte-swapped identifier at the base
+  register now fails setup with a message naming the setting, instead of
+  serving wrong numbers or the unhelpful "SunSpec base identifier not
+  readable".
+- `SunSpecReader.chain` holds every model the device advertises, including
+  those this integration cannot decode. Visible in the attributes of the
+  *Available process data IDs* sensor, so an unexpected model shows up rather
+  than silently missing.
+- A compatibility report issue template asking for the read-only register
+  scan, to collect evidence from devices the author does not own.
+- `tests/test_sunspec_discovery.py`: the chain walk had no test coverage at
+  all. It now covers the identifier, both base addresses, the byte-order case,
+  a foreign Modbus device, walking past unknown models, and the register
+  derivation - against both the Steca chain and a KOSTAL PLENTICORE chain
+  reconstructed from the published start addresses.
+
+### Changed
+- **The curtailment registers are derived from the device.** `WMaxLimPct` and
+  `WMaxLim_Ena` were constants read off one inverter. The reader now locates
+  model 123 in the chain and computes both addresses from its data block; the
+  constants remain only as a fallback. This is what makes the integration
+  meaningful on anything other than the one device it was written against - a
+  PLENTICORE advertises model 203 that the Steca does not have, and assuming
+  a fixed layout is luck, not design.
+- The *Regulation status* sensor reports which registers are being written and
+  whether they came from the device or from the fallback. It used to report a
+  `write_strategy` attribute that had been dead since the strategy probing was
+  removed and always read "not determined yet".
+- Attribute key `entity_umfang` renamed to `entity_scope` - a German leftover
+  the earlier sweep missed. **Templates reading the old key need updating.**
+
 ## [1.0.0] - 2026-08-09
 
 First public release.

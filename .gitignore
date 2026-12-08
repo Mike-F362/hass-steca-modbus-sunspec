@@ -20,3 +20,6 @@ env/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Local Claude Code settings (project skills in .claude/skills are versioned)
+.claude/settings.local.json

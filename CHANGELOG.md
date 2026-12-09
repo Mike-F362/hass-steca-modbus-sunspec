@@ -16,6 +16,12 @@ and recorded history.
 
 ## [Unreleased]
 
+### Added
+- CI runs the Home Assistant integration tests (`tests_integration/`) on
+  Python 3.14 against the current Home Assistant release. Under CI the
+  suite fails instead of skipping itself when Home Assistant is missing or
+  too old.
+
 ### Fixed
 - Error codes (`ErrMc`, `ErrSFH`) and the active error/warning counters
   show as whole numbers (`5053` instead of `5053.0`). Every web API value

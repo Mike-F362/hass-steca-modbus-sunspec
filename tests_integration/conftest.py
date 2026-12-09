@@ -12,6 +12,7 @@ Run with:
 """
 
 from collections.abc import Awaitable, Callable
+import os
 from pathlib import Path
 import sys
 from typing import Any
@@ -70,6 +71,10 @@ def _ha_too_old() -> str | None:
 
 
 _SKIP_REASON = _ha_too_old()
+
+if _SKIP_REASON and os.environ.get("CI"):
+    # A skipped suite would pass silently in CI; fail loudly instead.
+    raise pytest.UsageError(f"tests_integration/ cannot run: {_SKIP_REASON}")
 
 if _SKIP_REASON:
     # Skip collection entirely - otherwise every test fails with misleading

@@ -68,7 +68,8 @@ cd tests_integration && ../.venv-ha/bin/pytest -v
 > `DeviceInfo.serial_number`. On Python 3.10 pip installs at most HA 2023.7.3
 > - in that case `tests_integration/conftest.py` skips the suite with a clear
 > message instead of producing dozens of misleading "Platform not found"
-> errors.
+> errors. CI runs the suite on Python 3.14, which current Home Assistant
+> needs, and fails there instead of skipping (`CI` set in the environment).
 
 | File | What it covers |
 |---|---|

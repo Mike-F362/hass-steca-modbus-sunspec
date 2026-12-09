@@ -1,227 +1,208 @@
-"""End-to-End-Tests des Regelverhaltens in einer echten HA-Instanz."""
+"""End-to-end tests of the regulation behaviour in a real HA instance."""
 
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from custom_components.steca_modbus.const import DOMAIN
 
-DOMAIN = "steca_modbus"
-GRID = "sensor.batteryflex_net_power"
-
-
-async def _setup(hass, config_data, grid_value="-1000"):
-    entry = MockConfigEntry(domain=DOMAIN, data=config_data, title="Steca Test")
-    entry.add_to_hass(hass)
-    hass.states.async_set(GRID, grid_value)
-    await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    return entry
+GRID = "sensor.grid_net_power"
 
 
 def _controller(hass, entry):
     return hass.data[DOMAIN][entry.entry_id].controller
 
 
-async def test_drosselt_bei_ueberschreitung(hass, mock_api, mock_writer, config_data):
-    """6000W Einspeisung bei Ziel 4900W → Drosselung auf 84%."""
-    entry = await _setup(hass, config_data)
+async def _report_grid_power(hass, grid_value: str) -> None:
+    """Change the grid sensor; the controller reacts to the state change."""
+    hass.states.async_set(GRID, grid_value)
+    await hass.async_block_till_done()
+
+
+async def _set_number(hass, entity_id: str, value: float) -> None:
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {"entity_id": entity_id, "value": value},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+
+
+async def _turn_off(hass, entity_id: str) -> None:
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": entity_id}, blocking=True
+    )
+    await hass.async_block_till_done()
+
+
+# ── Control loop ─────────────────────────────────────────────────────────────
+
+
+async def test_curtails_when_export_exceeds_target(
+    hass, mock_api, mock_writer, config_data, setup_integration
+):
+    """6000 W feed-in at a 4900 W target -> curtail to 84 %."""
+    await setup_integration(config_data)
     mock_writer.set_limit.reset_mock()
 
-    hass.states.async_set(GRID, "-6000")
-    await _controller(hass, entry)._run_cycle(force=True)
-    await hass.async_block_till_done()
+    await _report_grid_power(hass, "-6000")
 
     mock_writer.set_limit.assert_awaited_once_with(84)
 
 
-async def test_keine_drosselung_innerhalb_totband(
-    hass, mock_api, mock_writer, config_data
+async def test_no_curtailment_within_deadband(
+    hass, mock_api, mock_writer, config_data, setup_integration
 ):
-    entry = await _setup(hass, config_data)
+    await setup_integration(config_data)
     mock_writer.set_limit.reset_mock()
 
-    hass.states.async_set(GRID, "-4950")  # only 50 W above target, deadband 84 W
-    await _controller(hass, entry)._run_cycle(force=True)
-    await hass.async_block_till_done()
+    await _report_grid_power(hass, "-4950")  # 50 W above target, deadband 84 W
 
     mock_writer.set_limit.assert_not_awaited()
 
 
-async def test_schalter_aus_deaktiviert_am_wr(hass, mock_api, mock_writer, config_data):
-    """Switch OFF must write 40217=100 and 40221=0."""
-    await _setup(hass, config_data)
+async def test_status_reports_deadband(
+    hass, mock_api, mock_writer, config_data, setup_integration, entity_id_for
+):
+    entry = await setup_integration(config_data)
 
-    await hass.services.async_call(
-        "switch",
-        "turn_off",
-        {"entity_id": "switch.steca_test_dynamische_einspeiseregelung"},
-        blocking=True,
-    )
-    await hass.async_block_till_done()
+    await _report_grid_power(hass, "-4950")
+
+    status = hass.states.get(entity_id_for(entry, "sensor", "regulation_status"))
+    assert "deadband" in status.state
+
+
+async def test_status_reports_unavailable_grid_sensor(
+    hass, mock_api, mock_writer, config_data, setup_integration, entity_id_for
+):
+    entry = await setup_integration(config_data)
+
+    await _report_grid_power(hass, "unavailable")
+
+    status = hass.states.get(entity_id_for(entry, "sensor", "regulation_status"))
+    assert "unavailable" in status.state
+
+
+# ── Switch ───────────────────────────────────────────────────────────────────
+
+
+async def test_switch_off_disables_curtailment_on_inverter(
+    hass, mock_api, mock_writer, config_data, setup_integration, entity_id_for
+):
+    """Switch OFF must write 40217=100 and 40221=0."""
+    entry = await setup_integration(config_data)
+
+    await _turn_off(hass, entity_id_for(entry, "switch", "regulation_switch"))
 
     mock_writer.disable.assert_awaited_once()
 
 
-async def test_schalter_aus_verhindert_regelung(
-    hass, mock_api, mock_writer, config_data
+async def test_switch_off_stops_the_control_loop(
+    hass, mock_api, mock_writer, config_data, setup_integration, entity_id_for
 ):
-    entry = await _setup(hass, config_data)
-
-    await hass.services.async_call(
-        "switch",
-        "turn_off",
-        {"entity_id": "switch.steca_test_dynamische_einspeiseregelung"},
-        blocking=True,
-    )
-    await hass.async_block_till_done()
+    entry = await setup_integration(config_data)
+    await _turn_off(hass, entity_id_for(entry, "switch", "regulation_switch"))
     mock_writer.set_limit.reset_mock()
 
-    hass.states.async_set(GRID, "-6500")
-    await _controller(hass, entry)._run_cycle(force=True)
-    await hass.async_block_till_done()
+    await _report_grid_power(hass, "-6500")
 
     mock_writer.set_limit.assert_not_awaited()
 
 
-async def test_schwelle_via_number_aendern(hass, mock_api, mock_writer, config_data):
+# ── Number entities ──────────────────────────────────────────────────────────
+
+
+async def test_changing_threshold_recalculates_at_once(
+    hass, mock_api, mock_writer, config_data, setup_integration, entity_id_for
+):
     """Change the threshold in the UI -> immediate recalculation, no crash."""
-    await _setup(hass, config_data, grid_value="-6000")
+    entry = await setup_integration(config_data, grid_value="-6000")
     mock_writer.set_limit.reset_mock()
 
-    await hass.services.async_call(
-        "number",
-        "set_value",
-        {
-            "entity_id": "number.steca_test_einspeisegrenze_schwelle",
-            "value": 50,
-        },
-        blocking=True,
-    )
-    await hass.async_block_till_done()
+    await _set_number(hass, entity_id_for(entry, "number", "feedin_limit"), 50)
 
     # Target is now 3500 W instead of 4900 W -> stronger curtailment than 84%
     mock_writer.set_limit.assert_awaited_once()
     assert mock_writer.set_limit.await_args.args[0] < 84
 
 
-async def test_schwelle_aendern_mit_peak_null_kein_absturz(
-    hass, mock_api, mock_writer, config_data
+async def test_manual_limit_is_written(
+    hass, mock_api, mock_writer, config_data, setup_integration, entity_id_for
 ):
-    """Regression test: "division by zero" when changing the threshold.
-
-    With the detected device rated power (7000 W) the fallback kicks in and
-    the controller keeps working normally - above all it does not raise.
-    """
-    bad = dict(config_data, peak_power_wp=0.0)
-    await _setup(hass, bad, grid_value="-6000")
+    entry = await setup_integration(config_data)
     mock_writer.set_limit.reset_mock()
 
-    await hass.services.async_call(
-        "number",
-        "set_value",
-        {
-            "entity_id": "number.steca_test_einspeisegrenze_schwelle",
-            "value": 60,
-        },
-        blocking=True,
-    )
-    await hass.async_block_till_done()
-
-    # No crash; thanks to the 7000 W fallback curtailment is correct
-    status = hass.states.get("sensor.steca_test_regelungs_status")
-    assert "peak_power_wp" not in status.state
-    mock_writer.set_limit.assert_awaited_once()
-
-
-async def test_regelungsstatus_zeigt_totband(hass, mock_api, mock_writer, config_data):
-    entry = await _setup(hass, config_data)
-
-    hass.states.async_set(GRID, "-4950")
-    await _controller(hass, entry)._run_cycle(force=True)
-    await hass.async_block_till_done()
-
-    status = hass.states.get("sensor.steca_test_regelungs_status")
-    assert "Totband" in status.state
-
-
-async def test_regelungsstatus_bei_unavailable_sensor(
-    hass, mock_api, mock_writer, config_data
-):
-    entry = await _setup(hass, config_data)
-
-    hass.states.async_set(GRID, "unavailable")
-    await _controller(hass, entry)._run_cycle(force=True)
-    await hass.async_block_till_done()
-
-    status = hass.states.get("sensor.steca_test_regelungs_status")
-    assert "unavailable" in status.state
-
-
-async def test_manuelles_limit_schreibt(hass, mock_api, mock_writer, config_data):
-    await _setup(hass, config_data)
-    mock_writer.set_limit.reset_mock()
-
-    await hass.services.async_call(
-        "number",
-        "set_value",
-        {"entity_id": "number.steca_test_wr_limit_manuell", "value": 42},
-        blocking=True,
-    )
-    await hass.async_block_till_done()
+    await _set_number(hass, entity_id_for(entry, "number", "manual_setpoint"), 42)
 
     mock_writer.set_limit.assert_awaited_once_with(42)
 
 
-async def test_null_prozent_ist_erlaubt(hass, mock_api, mock_writer, config_data):
+async def test_manual_limit_of_zero_percent_is_allowed(
+    hass, mock_api, mock_writer, config_data, setup_integration, entity_id_for
+):
     """0 % must be writable (complete curtailment)."""
-    await _setup(hass, config_data)
+    entry = await setup_integration(config_data)
     mock_writer.set_limit.reset_mock()
 
-    await hass.services.async_call(
-        "number",
-        "set_value",
-        {"entity_id": "number.steca_test_wr_limit_manuell", "value": 0},
-        blocking=True,
-    )
-    await hass.async_block_till_done()
+    await _set_number(hass, entity_id_for(entry, "number", "manual_setpoint"), 0)
 
     mock_writer.set_limit.assert_awaited_once_with(0)
 
 
-async def test_peak_power_null_faellt_auf_nennleistung_zurueck(
-    hass, mock_api, mock_writer, config_data
+# ── Plant power of zero ──────────────────────────────────────────────────────
+
+
+async def test_zero_peak_power_falls_back_to_nominal_power(
+    hass, mock_api, mock_writer, config_data, setup_integration, entity_id_for
 ):
     """Regression test: peak_power_wp=0 must not stall the controller.
 
-    Instead of dividing by zero, the value reported by the device
-    Nennwirkleistung (7000 W) verwendet.
+    Instead of dividing by zero, the nominal power reported by the device
+    (7000 W) is used.
     """
-    bad = dict(config_data, peak_power_wp=0.0)
-    entry = await _setup(hass, bad, grid_value="-1000")
+    entry = await setup_integration(dict(config_data, peak_power_wp=0.0))
 
-    controller = _controller(hass, entry)
-    assert controller.config.peak_power_wp == 7000.0
+    assert _controller(hass, entry).config.peak_power_wp == 7000.0
+    # 7000 W * 70 % = 4900 W
+    target = hass.states.get(entity_id_for(entry, "sensor", "target_export_w"))
+    assert float(target.state) == 4900.0
 
-    # The target export limit is computed correctly: 7000 * 70 % = 4900 W
-    ziel = hass.states.get("sensor.steca_test_ziel_einspeisegrenze")
-    assert float(ziel.state) == 4900.0
 
-    # and the controller actually engages
+async def test_zero_peak_power_with_nominal_fallback_still_curtails(
+    hass, mock_api, mock_writer, config_data, setup_integration
+):
+    await setup_integration(dict(config_data, peak_power_wp=0.0))
     mock_writer.set_limit.reset_mock()
-    hass.states.async_set(GRID, "-6000")
-    await controller._run_cycle(force=True)
-    await hass.async_block_till_done()
+
+    await _report_grid_power(hass, "-6000")
+
     mock_writer.set_limit.assert_awaited_once_with(84)
 
 
-async def test_peak_power_null_ohne_geraetewert_bleibt_inaktiv(
-    hass, mock_api, mock_writer, config_data
+async def test_changing_threshold_with_zero_peak_power_does_not_crash(
+    hass, mock_api, mock_writer, config_data, setup_integration, entity_id_for
+):
+    """Regression test: "division by zero" when changing the threshold."""
+    entry = await setup_integration(
+        dict(config_data, peak_power_wp=0.0), grid_value="-6000"
+    )
+    mock_writer.set_limit.reset_mock()
+
+    await _set_number(hass, entity_id_for(entry, "number", "feedin_limit"), 60)
+
+    status = hass.states.get(entity_id_for(entry, "sensor", "regulation_status"))
+    assert "peak_power_wp" not in status.state
+    mock_writer.set_limit.assert_awaited_once()
+
+
+async def test_zero_peak_power_without_device_value_stays_inactive(
+    hass, mock_api, mock_writer, config_data, setup_integration, entity_id_for
 ):
     """No device value available -> controller inactive, but no crash."""
     mock_api.nominal_power_w = None
-    bad = dict(config_data, peak_power_wp=0.0)
-    entry = await _setup(hass, bad, grid_value="-6000")
+    entry = await setup_integration(
+        dict(config_data, peak_power_wp=0.0), grid_value="-1000"
+    )
 
-    await _controller(hass, entry)._run_cycle(force=True)
-    await hass.async_block_till_done()
+    await _report_grid_power(hass, "-6000")
 
     mock_writer.set_limit.assert_not_awaited()
-    status = hass.states.get("sensor.steca_test_regelungs_status")
+    status = hass.states.get(entity_id_for(entry, "sensor", "regulation_status"))
     assert "peak_power_wp" in status.state

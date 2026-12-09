@@ -16,6 +16,12 @@ and recorded history.
 
 ## [Unreleased]
 
+### Fixed
+- Error codes (`ErrMc`, `ErrSFH`) and the active error/warning counters
+  show as whole numbers (`5053` instead of `5053.0`). Every web API value
+  was rounded as a float, even with zero decimal places. Entity IDs, units
+  and state classes are unchanged.
+
 ### Removed
 - `test_scripts/requirements.txt`, an unused copy of Home Assistant Core's
   requirements with old pinned versions. It was the source of every

@@ -14,6 +14,19 @@ means anything that changes entity IDs, unique IDs, units, state classes or
 attribute keys - that is what silently breaks a user's dashboards, automations
 and recorded history.
 
+## [Unreleased]
+
+### Removed
+- `test_scripts/requirements.txt`, an unused copy of Home Assistant Core's
+  requirements with old pinned versions. It was the source of every
+  Dependabot alert of the repository. `probe_write.py` only needs
+  `pymodbus`.
+- `test_scripts/test_123.py` and `test_scripts/sunspec_profiles.py`, the
+  early ad-hoc register scans. Their findings live on in
+  `sunspec_models.py`, the model chain walk in `modbus_reader.py` and the
+  regression values in `tests/test_sunspec.py`. `probe_write.py` stays: the
+  README and the issue templates point users at it.
+
 ## [1.2.0] - 2026-08-09
 
 ### Added

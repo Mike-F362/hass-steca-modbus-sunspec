@@ -1,9 +1,9 @@
 """Tests for the SunSpec register decoding.
 
-Die Registerwerte in test_modell_103_echte_registerwerte() stammen aus einem
-real scan of the device (test_scripts/test_123.py, model 103 from register
-40072 onwards). They are the regression guard for scale factors, signedness
-and NaN handling.
+The register values in test_modell_103_echte_registerwerte() come from a
+real register scan of the device (model 103 from register 40072 onwards).
+They are the regression guard for scale factors, signedness and NaN
+handling.
 """
 
 import pytest

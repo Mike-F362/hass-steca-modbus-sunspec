@@ -4,15 +4,15 @@ These are the tables the register scan found on the Steca inverter.
 
 Sources:
 - model 1   (common):    SunSpec Common Model Specification (standard layout)
-- model 103 (inverter):  test_scripts/sunspec_profiles.py, verified live on
-                           verifiziert, siehe test_scripts/test_123.py)
+- model 103 (inverter):  SunSpec inverter model, verified by a live register
+                           scan of the device
 - model 120 (nameplate): STP60_SHP75_STPS60-SunSpec_Modbus-TI-en-15.pdf,
-                           Abschnitt 5.2.5 "Table IC 120"
+                           section 5.2.5 "Table IC 120"
 - model 160 (MPPT):      official SunSpec model definition
-                           (github.com/sunspec/models, smdx_00160.xml) sowie
-                           test_scripts/sunspec-implementation-technical-note_.pdf
-                           (SolarEdge, Abschnitt "Multiple MPPT Inverter
-                           Extension Model") zur Kreuzvalidierung
+                           (github.com/sunspec/models, smdx_00160.xml), cross-
+                           checked against the SolarEdge SunSpec implementation
+                           technical note (section "Multiple MPPT Inverter
+                           Extension Model")
 - model 802 (battery):   official SunSpec model definition
                            (github.com/sunspec/models, smdx_00802.xml)
 
@@ -22,8 +22,7 @@ it, write-only, through the verified registers 40217/40221.
 
 All offsets are word offsets relative to a model's first data register,
 i.e. relative to the address right after the L (length) register - the
-same counting test_123.py uses (current_register after
-`current_register += 2`).
+same counting the model chain walk in modbus_reader.py uses.
 """
 
 from __future__ import annotations
@@ -145,7 +144,7 @@ MODEL_1 = SunSpecModel(
 
 # ============================================================================
 # Model 103 - inverter (three phase), integer plus scale factor
-# Verified live on the device (test_123.py output, register 40072 onwards)
+# Verified live on the device (register scan, register 40072 onwards)
 # ============================================================================
 MODEL_103 = SunSpecModel(
     model_id=103,

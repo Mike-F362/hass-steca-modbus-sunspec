@@ -164,7 +164,7 @@ successful probe does not curtail the plant:
 
 ```bash
 pip install pymodbus
-python test_scripts/probe_write.py --host 192.0.2.10 --write
+python test_scripts/probe_write.py --host <inverter-ip> --write
 ```
 
 The diagnostic sensor **Available process data IDs** lists every process

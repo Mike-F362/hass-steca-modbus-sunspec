@@ -1,7 +1,6 @@
 """SunSpec Modbus reader.
 
-Walks the SunSpec model chain once on connect (the same way
-test_scripts/test_123.py does in `scan_sunspec()`) and then reads all
+Walks the SunSpec model chain once on connect and then reads all
 supported models cyclically (see sunspec_models.SUNSPEC_MODELS),
 decoding values including their scale factor.
 

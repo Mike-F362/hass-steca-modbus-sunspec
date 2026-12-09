@@ -43,9 +43,9 @@ does not curtail the plant. Use --value to override deliberately.
 Usage
 -----
     pip install pymodbus
-    python probe_write.py --host 192.0.2.10              # dry run
-    python probe_write.py --host 192.0.2.10 --write      # actually probe
-    python probe_write.py --host 192.0.2.10 --write --value 99
+    python probe_write.py --host <inverter-ip>              # dry run
+    python probe_write.py --host <inverter-ip> --write      # actually probe
+    python probe_write.py --host <inverter-ip> --write --value 99
 """
 from __future__ import annotations
 

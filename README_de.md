@@ -171,7 +171,7 @@ nicht ab:
 
 ```bash
 pip install pymodbus
-python test_scripts/probe_write.py --host 192.0.2.10 --write
+python test_scripts/probe_write.py --host <inverter-ip> --write
 ```
 
 Der Diagnose-Sensor **Available process data IDs** listet alle vom Gerät

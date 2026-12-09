@@ -176,15 +176,22 @@ def _state_class_for_point(point: SunSpecPoint):
 
 
 def _scale(value: Any, factor: float, precision: int) -> Any:
-    """Apply factor and rounding; non-numbers pass through unchanged."""
+    """Apply factor and rounding; non-numbers pass through unchanged.
+
+    With no decimal places the result is an int, so codes and counters
+    show as "5053" rather than "5053.0".
+    """
     if value is None:
         return None
     if isinstance(value, str):
         return value
     try:
-        return round(float(value) * factor, precision)
+        scaled = float(value) * factor
     except (TypeError, ValueError):
         return value
+    if precision <= 0:
+        return round(scaled)
+    return round(scaled, precision)
 
 
 class _SafeStateMixin:

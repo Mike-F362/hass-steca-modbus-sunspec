@@ -255,6 +255,7 @@ _EVENT: tuple[ApiSensorDef, ...] = (
         "Error code (ErrMc)",
         icon="mdi:alert-circle-outline",
         diagnostic=True,
+        precision=0,
         enabled_default=True,
     ),
     ApiSensorDef(
@@ -263,6 +264,7 @@ _EVENT: tuple[ApiSensorDef, ...] = (
         "Error code (ErrSFH)",
         icon="mdi:alert-circle-outline",
         diagnostic=True,
+        precision=0,
     ),
     ApiSensorDef(
         MODULE_EVENT,

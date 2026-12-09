@@ -10,12 +10,14 @@ import pytest
 from custom_components.steca_modbus.api_sensors import (
     API_SENSOR_CATALOG,
     MODULE_AC,
+    MODULE_EVENT,
     MODULE_LOCAL,
     MODULE_STAT,
     MODULE_VIRT,
     matching_definitions,
 )
 from custom_components.steca_modbus.combined_sensors import COVERED_API_KEYS
+from custom_components.steca_modbus.sensor import _scale
 from tests.test_kostal_api import REAL_PROCESS_DATA
 
 VALID_DEVICE_CLASSES = {
@@ -152,3 +154,33 @@ def test_no_duplicate_entities_between_catalogue_and_combined():
     assert len(keys) == len(set(keys))
     # AC power may only exist as a combined sensor now
     assert f"{MODULE_AC}/P" not in keys
+
+
+# -- Whole-number sensors ------------------------------------------------------
+
+WHOLE_NUMBER_KEYS = [
+    f"{MODULE_EVENT}/ErrMc",
+    f"{MODULE_EVENT}/ErrSFH",
+    f"{MODULE_EVENT}/Event:ActiveErrorCnt",
+    f"{MODULE_EVENT}/Event:ActiveWarningCnt",
+]
+
+
+@pytest.mark.parametrize("key", WHOLE_NUMBER_KEYS)
+def test_codes_and_counters_have_no_decimal_places(key):
+    """Error codes and counters are whole numbers, never "5053.0"."""
+    definition = next(d for d in API_SENSOR_CATALOG if d.key == key)
+    assert definition.precision == 0
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"), [(0, 0), (5053, 5053), (5053.0, 5053), ("3", "3")]
+)
+def test_scale_without_decimal_places_returns_an_int(raw, expected):
+    value = _scale(raw, 1.0, 0)
+    assert value == expected
+    assert type(value) is type(expected)
+
+
+def test_scale_with_decimal_places_keeps_a_float():
+    assert _scale(1234, 0.001, 2) == 1.23

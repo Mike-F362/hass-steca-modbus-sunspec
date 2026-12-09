@@ -87,9 +87,8 @@ async def test_error_code_sensor_reports_errmc(
 
     state = hass.states.get(entity_id_for(entry, "sensor", "api_scb_event_ErrMc"))
 
-    # Web API values all pass through the numeric scaling, so the code
-    # arrives as a float.
-    assert float(state.state) == 0
+    # An error code is a whole number, never "0.0".
+    assert state.state == "0"
 
 
 async def test_statistics_sensors_follow_reported_process_data(

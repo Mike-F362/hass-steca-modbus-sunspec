@@ -1,6 +1,9 @@
 {
   "domain": "steca_modbus",
   "name": "Steca / Kostal SunSpec",
+  "categories": [
+    "energy.solar_batteries"
+  ],
   "codeowners": [
     "@Mike-F362"
   ],

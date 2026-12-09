@@ -23,7 +23,7 @@ from homeassistant.const import CONF_HOST, CONF_PORT, Platform
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import entity_registry as er
-import voluptuous as vol
+import probatio as vol
 
 from . import const, entity_scope
 from .coordinator import StecaCoordinator, SunSpecCoordinator

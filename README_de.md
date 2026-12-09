@@ -43,6 +43,9 @@ Einheit normiert – ein Quellenwechsel erzeugt also keinen Sprung im Verlauf.
 
 ## Installation
 
+Voraussetzung ist Home Assistant **2026.9 oder neuer**: Die Integration prüft
+ihre Formulare mit `probatio`, das in dieser Version `voluptuous` abgelöst hat.
+
 ### HACS
 
 Dieses Repository als Custom Repository der Kategorie *Integration* hinzufügen,

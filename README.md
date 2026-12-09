@@ -41,6 +41,9 @@ does not create a step in the history.
 
 ## Installation
 
+Requires Home Assistant **2026.9 or newer**: the integration validates its
+forms with `probatio`, which replaced `voluptuous` in that release.
+
 ### HACS
 
 Add this repository as a custom repository of category *Integration*, install

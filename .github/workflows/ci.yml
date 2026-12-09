@@ -44,7 +44,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: ${{ env.PYTHON_VERSION }}
+          # Type-check against the current Home Assistant release, which
+          # needs Python 3.14; on 3.13 pip would install an older one.
+          python-version: "3.14"
           cache: pip
       - name: Install type-check dependencies
         run: |

@@ -328,16 +328,16 @@ def _install_pykoplenti_stub():
     pk.ApiException = type("ApiException", (Exception,), {})
 
 
-def _install_voluptuous_stub():
-    """Minimal voluptuous replacement so config_flow stays importable."""
+def _install_probatio_stub():
+    """Minimal probatio replacement so config_flow stays importable."""
     try:
-        import voluptuous  # noqa: F401
+        import probatio  # noqa: F401
 
         return
     except ImportError:
         pass
 
-    vol = _mod("voluptuous")
+    vol = _mod("probatio")
 
     class Schema:
         def __init__(self, schema, **kw):
@@ -369,4 +369,4 @@ def _install_voluptuous_stub():
 
 _install_homeassistant_stubs()
 _install_pykoplenti_stub()
-_install_voluptuous_stub()
+_install_probatio_stub()

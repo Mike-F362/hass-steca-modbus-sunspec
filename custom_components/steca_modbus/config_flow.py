@@ -25,7 +25,7 @@ from homeassistant import config_entries
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.helpers import selector
-import voluptuous as vol
+import probatio as vol
 
 from . import const, modbus_reader
 from .kostal_api import KostalApiReader

@@ -16,6 +16,13 @@ and recorded history.
 
 ## [Unreleased]
 
+### Changed
+- **Home Assistant 2026.9 or newer is required** (was 2024.11). Home
+  Assistant replaced `voluptuous` with `probatio` in 2026.9, and the
+  integration now imports `probatio` directly. Until now it ran on current
+  Home Assistant only through Home Assistant's compatibility shim, and mypy
+  rejected its voluptuous schemas. Entities are unchanged.
+
 ### Added
 - CI runs the Home Assistant integration tests (`tests_integration/`) on
   Python 3.14 against the current Home Assistant release. Under CI the

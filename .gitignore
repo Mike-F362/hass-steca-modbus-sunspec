@@ -21,5 +21,8 @@ env/
 .DS_Store
 Thumbs.db
 
-# Local Claude Code settings (project skills in .claude/skills are versioned)
-.claude/settings.local.json
+# Local Claude Code notes and settings (may hold local hosts and paths).
+# The project skills in .claude/skills/ are shared and must stay anonymous.
+CLAUDE.md
+.claude/*
+!.claude/skills/

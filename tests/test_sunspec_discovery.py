@@ -337,9 +337,7 @@ async def test_a_configured_order_beats_detection():
         return result
 
     hub.read_holding_registers = AsyncMock(side_effect=read)
-    reader = SunSpecReader(
-        "192.0.2.10", 1502, 71, hub=hub, word_order=WORD_ORDER_BIG
-    )
+    reader = SunSpecReader("192.0.2.10", 1502, 71, hub=hub, word_order=WORD_ORDER_BIG)
     await reader.async_discover()
 
     assert reader.word_order == WORD_ORDER_BIG

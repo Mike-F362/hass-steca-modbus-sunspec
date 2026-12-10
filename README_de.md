@@ -197,14 +197,16 @@ KOSTAL- und Steca-Wechselrichter sind ab Werk auf CDAB eingestellt
 Modbus/Sunspec (TCP)*). **Die Integration beherrscht beides** — du musst am
 Gerät nichts umstellen.
 
-Die Erkennung läuft automatisch in dieser Reihenfolge:
+Die Erkennung läuft automatisch und stützt sich allein auf die SunSpec-Kennung:
 
-1. Kommt schon die SunSpec-Kennung mit vertauschten Registern an, ist die Sache
-   klar — dann werden auch Textfelder zurückgetauscht.
-2. Sonst meldet bei KOSTAL- und Steca-Geräten Register 5 die Einstellung. Es
-   ist ein 16-Bit-Wert, seine eigene Lesung kann also nicht von der
-   Einstellung verfälscht werden, die es beschreibt.
-3. Sonst ABCD, wie SunSpec es vorschreibt.
+1. Kommt sie mit vertauschten Registern an, arbeitet das Gerät mit CDAB — dann
+   werden auch Textfelder zurückgetauscht.
+2. Sonst ABCD, wie SunSpec es vorschreibt.
+
+KOSTAL-Register 5, das die Geräteeinstellung meldet, wird bewusst nicht
+verwendet. Ein auf CDAB eingestellter Steca 7013 meldet dort CDAB, liefert im
+SunSpec-Block aber trotzdem ABCD. Glaubt man dem Register, wird zum Beispiel
+aus einem Gesamtertrag von 28.550,8 kWh ein Wert von rund 2,8 Millionen kWh.
 
 Ergebnis und Quelle stehen in den Attributen des Sensors *Available process
 data IDs*. Die Option *32-Bit-Wortreihenfolge* überschreibt das — für den Fall,

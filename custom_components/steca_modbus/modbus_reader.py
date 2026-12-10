@@ -76,12 +76,6 @@ SUNS_MARKER_WORD_SWAPPED = (0x6E53, 0x5375)
 # Not corrected, only recognised, so the error can say what was seen.
 SUNS_MARKER_BYTE_SWAPPED = (0x7553, 0x536E)
 
-# KOSTAL/Steca proprietary register holding the byte order setting:
-# 0 = little-endian (CDAB), 1 = big-endian (ABCD). A plain 16-bit value, so
-# its own reading cannot be affected by the setting it reports. Absent on
-# other vendors' devices, hence best effort.
-KOSTAL_REG_BYTE_ORDER = 5
-
 
 @dataclass
 class ModelLocation:
@@ -278,45 +272,27 @@ class SunSpecReader:
             await asyncio.sleep(0.01)
         return values
 
-    async def _read_kostal_word_order(self) -> str | None:
-        """Ask a KOSTAL/Steca device which word order it is set to.
+    def _detect_word_order(self, marker: tuple[int, ...]) -> None:
+        """Settle on a word order and record where the answer came from.
 
-        Register 5 is a plain 16-bit value, so reading it cannot itself be
-        garbled by the setting it reports - unlike inferring the order from a
-        32-bit value. Other vendors do not have this register; anything
-        outside {0, 1} is therefore treated as "not this kind of device".
+        Only the identifier counts: it is the one 32-bit field of the SunSpec
+        block whose value is known in advance. KOSTAL register 5 is not
+        consulted. The Steca 7013 reports CDAB there while its SunSpec block
+        delivers ABCD, so the setting evidently covers only KOSTAL's own
+        register map - trusting it swapped correct readings into nonsense.
         """
-        block = await self._read_block(KOSTAL_REG_BYTE_ORDER, 1)
-        if not block:
-            return None
-        value = block[0]
-        if value == 0:
-            return WORD_ORDER_LITTLE
-        if value == 1:
-            return WORD_ORDER_BIG
-        return None
-
-    async def _detect_word_order(self, marker: tuple[int, ...]) -> None:
-        """Settle on a word order and record where the answer came from."""
         if self._configured_word_order != WORD_ORDER_AUTO:
             self.word_order = self._configured_word_order
             self.word_order_source = "configured"
             return
 
-        # The identifier itself is the strongest signal when it is swapped:
-        # the device is demonstrably exchanging registers.
         if marker == SUNS_MARKER_WORD_SWAPPED:
             self.word_order = WORD_ORDER_LITTLE
             self.word_order_source = "SunSpec identifier (registers swapped)"
             self.swap_string_words = True
         else:
-            from_device = await self._read_kostal_word_order()
-            if from_device is not None:
-                self.word_order = from_device
-                self.word_order_source = f"KOSTAL register {KOSTAL_REG_BYTE_ORDER}"
-            else:
-                self.word_order = WORD_ORDER_BIG
-                self.word_order_source = "default (SunSpec mandates ABCD)"
+            self.word_order = WORD_ORDER_BIG
+            self.word_order_source = "SunSpec identifier (ABCD, as mandated)"
 
         if self.word_order == WORD_ORDER_LITTLE:
             _LOGGER.warning(
@@ -348,7 +324,7 @@ class SunSpecReader:
                 continue
             words = tuple(header[:2])
             if words in (SUNS_MARKER, SUNS_MARKER_WORD_SWAPPED):
-                await self._detect_word_order(words)
+                self._detect_word_order(words)
                 return base + 2
             last_read = words
             if words == SUNS_MARKER_BYTE_SWAPPED:

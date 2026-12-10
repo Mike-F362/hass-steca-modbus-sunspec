@@ -189,14 +189,16 @@ KOSTAL and Steca inverters ship set to CDAB (*"little-endian (CDAB) Standard
 Modbus"*, under *Settings > Modbus/Sunspec (TCP)*). **The integration handles
 both** - it does not require you to change the device.
 
-Detection is automatic and in this order:
+Detection is automatic and rests on the SunSpec identifier alone:
 
-1. If the SunSpec identifier itself arrives with its two registers exchanged,
-   that settles it - and text fields are then swapped back too.
-2. Otherwise, on KOSTAL and Steca devices, register 5 reports the setting.
-   It is a 16-bit value, so its own reading cannot be garbled by the setting
-   it describes.
-3. Otherwise ABCD, as SunSpec mandates.
+1. If it arrives with its two registers exchanged, the device is CDAB - and
+   text fields are then swapped back too.
+2. Otherwise ABCD, as SunSpec mandates.
+
+KOSTAL register 5, which reports the device setting, is deliberately not
+used. A Steca 7013 set to CDAB reports CDAB there while its SunSpec block
+still delivers ABCD; taking the register at its word turns a lifetime yield
+of 28,550.8 kWh, for example, into about 2.8 million kWh.
 
 The result and its source are in the attributes of the *Available process data
 IDs* sensor. The *32-bit word order* option overrides it, for the case where

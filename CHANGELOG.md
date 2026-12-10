@@ -30,6 +30,13 @@ and recorded history.
   too old.
 
 ### Fixed
+- **32-bit SunSpec values were swapped on the Steca 7013.** Word order
+  detection trusted KOSTAL register 5, which reports CDAB on that device
+  while its SunSpec block delivers ABCD. Every 32-bit value came out
+  swapped - a lifetime yield of 28,550.8 kWh, for example, reads as about
+  2.8 million kWh - and that jump went into the energy statistics. Detection now relies on the SunSpec identifier
+  alone; the *32-bit word order* option still overrides it. The 1.2.0
+  entry below describes the wrong assumption.
 - Error codes (`ErrMc`, `ErrSFH`) and the active error/warning counters
   show as whole numbers (`5053` instead of `5053.0`). Every web API value
   was rounded as a float, even with zero decimal places. Entity IDs, units

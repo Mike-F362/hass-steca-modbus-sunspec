@@ -24,7 +24,6 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from custom_components.steca_modbus.modbus_reader import (
-    KOSTAL_REG_BYTE_ORDER,
     SUNS_MARKER,
     SUNS_MARKER_BYTE_SWAPPED,
     SUNS_MARKER_WORD_SWAPPED,
@@ -55,6 +54,10 @@ PLENTICORE_CHAIN = [
 
 # The Steca 7013 reports the same chain without the meter model.
 STECA_CHAIN = [(m, n) for m, n in PLENTICORE_CHAIN if m != 203]
+
+# KOSTAL/Steca register holding the device's byte order setting
+# (0 = CDAB, 1 = ABCD). The reader must not take it for the SunSpec block.
+KOSTAL_REG_BYTE_ORDER = 5
 
 
 def build_registers(chain, *, base=40000, marker=SUNS_MARKER):
@@ -293,40 +296,42 @@ async def test_word_swapped_identifier_selects_cdab():
     assert 103 in reader.models
 
 
-async def test_kostal_register_5_settles_it_when_the_identifier_looks_normal():
-    """Register 5 is 16-bit, so the setting cannot garble its own reading."""
+async def test_kostal_register_5_does_not_swap_the_sunspec_values():
+    """REGRESSION: the real Steca 7013 reports CDAB in register 5.
+
+    Its SunSpec block still delivers ABCD - the identifier reads normally and
+    a lifetime yield such as 0x01B3A690 (28,550,800 Wh) only makes sense
+    unswapped. Trusting register 5 turned it into 0xA69001B3, about 2.8 GWh,
+    and put that jump into the energy statistics.
+    """
     registers = build_registers(STECA_CHAIN)
-    registers[KOSTAL_REG_BYTE_ORDER] = 0  # 0 = little-endian
-    reader = make_reader(registers)
-
-    await reader.async_discover()
-
-    assert reader.word_order == WORD_ORDER_LITTLE
-    assert "5" in reader.word_order_source
-    # No evidence that text fields are affected, so they are left alone.
-    assert reader.swap_string_words is False
-
-
-async def test_kostal_register_5_reporting_big_endian():
-    registers = build_registers(STECA_CHAIN)
-    registers[KOSTAL_REG_BYTE_ORDER] = 1
+    registers[KOSTAL_REG_BYTE_ORDER] = 0  # what the Steca reports
     reader = make_reader(registers)
     await reader.async_discover()
+
+    inverter = reader.models[103]
+    for offset in range(inverter.length):
+        registers[inverter.start_register + offset] = 0
+    registers[inverter.start_register + 22] = 0x01B3  # WH, high word
+    registers[inverter.start_register + 23] = 0xA690  # WH, low word
+    data = await reader.async_read_model(103)
+
     assert reader.word_order == WORD_ORDER_BIG
+    assert reader.swap_string_words is False
+    assert data["WH"] == 28_550_800
 
 
-async def test_without_that_register_the_default_holds():
-    """Other vendors have no register 5; SunSpec mandates ABCD."""
+async def test_a_normal_identifier_means_abcd():
+    """SunSpec mandates ABCD; only a swapped identifier proves otherwise."""
     reader = make_reader(build_registers(STECA_CHAIN))
     await reader.async_discover()
     assert reader.word_order == WORD_ORDER_BIG
-    assert reader.word_order_source.startswith("default")
+    assert reader.word_order_source.startswith("SunSpec identifier")
 
 
 async def test_a_configured_order_beats_detection():
     """The manual override exists for when detection gets it wrong."""
-    registers = build_registers(STECA_CHAIN)
-    registers[KOSTAL_REG_BYTE_ORDER] = 0
+    registers = build_registers(STECA_CHAIN, marker=SUNS_MARKER_WORD_SWAPPED)
     hub = MagicMock()
 
     async def read(address, count):

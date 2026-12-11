@@ -22,6 +22,8 @@ and recorded history.
   integration now imports `probatio` directly. Until now it ran on current
   Home Assistant only through Home Assistant's compatibility shim, and mypy
   rejected its voluptuous schemas. Entities are unchanged.
+- `aiohttp` is no longer listed in the manifest requirements. Home Assistant
+  ships it itself, and hassfest rejects custom integrations that list it.
 
 ### Added
 - CI runs the Home Assistant integration tests (`tests_integration/`) on

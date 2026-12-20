@@ -4,5 +4,5 @@
 #   .venv-ha/bin/pip install -r requirements-test-ha.txt
 #   cd tests_integration && ../.venv-ha/bin/pytest -v
 pytest-homeassistant-custom-component>=0.13.375
-pymodbus>=3.7.0,<4.0.0
+pymodbus>=3.16.3,<4.0.0
 pykoplenti>=0.7.0

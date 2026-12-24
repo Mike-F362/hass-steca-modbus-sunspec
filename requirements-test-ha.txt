@@ -6,3 +6,7 @@
 pytest-homeassistant-custom-component>=0.13.375
 pymodbus>=3.16.3,<4.0.0
 pykoplenti>=0.7.0
+# habluetooth 10 removed a function that the bluetooth fixtures of
+# pytest-homeassistant-custom-component 0.13.375 still patch. Drop this limit
+# when a newer plugin release supports it.
+habluetooth<10

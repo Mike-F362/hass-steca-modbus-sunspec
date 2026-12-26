@@ -9,4 +9,4 @@ pykoplenti>=0.7.0
 # habluetooth 10 removed a function that the bluetooth fixtures of
 # pytest-homeassistant-custom-component 0.13.375 still patch. Drop this limit
 # when a newer plugin release supports it.
-habluetooth<10
+habluetooth<11
